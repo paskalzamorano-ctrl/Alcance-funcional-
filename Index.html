@@ -1,4 +1,3 @@
-```html
 <!DOCTYPE html>
 <html lang="es">
 <head>
@@ -161,7 +160,7 @@ th{color:var(--muted);font-size:10px;text-transform:uppercase}
   </div>
  </section>
  <div class="card" style="margin-top:18px"><h2>Datos de la evaluación</h2><div class="two" style="margin-top:12px"><div class="field"><label for="participant">Nombre o código del participante</label><input id="participant" placeholder="Ej. Participante 01"></div><div class="field"><label for="trial">Intento o evaluación</label><input id="trial" placeholder="Ej. Evaluación 1"></div></div><div class="field" style="margin-top:12px"><label for="notes">Observaciones</label><input id="notes" placeholder="Observaciones opcionales"></div></div>
-  <section class="panel" id="results">
+ <section class="panel" id="results">
   <div class="card"><div class="section-title"><h2>Alcance funcional · Plano sagital</h2><span>Vista lateral</span></div><div class="metrics" id="sagMetrics"><div class="empty">Carga y reproduce un video sagital para analizar el movimiento.</div></div><div class="section-title"><h2>Alcance funcional · Plano frontal</h2><span>Vista anterior</span></div><div class="metrics" id="frontMetrics"><div class="empty">Carga y reproduce un video frontal para analizar el movimiento.</div></div><div class="note warning">Los indicadores son estimaciones 2D basadas en puntos corporales detectados por MediaPipe. El desplazamiento se normaliza respecto a la altura corporal estimada en la imagen; no equivale a centímetros ni a una medición anatómica directa.</div></div>
   <div class="card" style="margin-top:18px"><h2>Referencias para interpretar los resultados</h2>
    <div class="result-block"><h3>Distancia de alcance</h3><p class="sub">La herramienta compara el desplazamiento normalizado con las sesiones anteriores de la misma persona. Como referencia contextual, una revisión sistemática encontró promedios de 26,6 cm en adultos mayores que viven en la comunidad y 15,4 cm en adultos mayores no comunitarios. Estos valores no son mínimos universales y no se comparan directamente con el porcentaje 2D de esta herramienta.</p></div>
@@ -195,7 +194,7 @@ const state={
 try{const saved=JSON.parse(localStorage.getItem(STORAGE_KEY)||'[]');if(Array.isArray(saved))state.records=saved}catch(e){}
 const cfg={
  sag:{video:$('sagVideo'),canvas:$('sagCanvas'),file:$('sagFile'),play:$('sagPlay'),speed:$('sagSpeed'),capture:$('sagCapture'),status:$('sagState'),time:$('sagTime'),placeholder:$('sagPlaceholder'),back:$('sagStepBack'),next:$('sagStep'),metrics:$('sagMetrics')},
- front:{video:$('frontVideo'),canvas:$('frontCanvas'),file:$('frontFile'),play:$('frontPlay'),speed:$('frontSpeed'),capture:$('frontCapture'),status:$('frontState'),time:$('frontTime'),placeholder:$('frontPlaceholder'),back:$('frontStepBack'),next:$('frontStep'),metrics:$('frontMetrics')}
+ front:{video:$('frontVideo'),canvas:$('frontCanvas'),file:$('frontFile'),play:$('frontPlay'),speed:$('frontSpeed'),capture:$('frontCapture'),status:$('frontState'),time:$('frontTime'),placeholder:$('frontPlaceholder'),back:$('frontStepBack'),next:$('frontStep')}
 };
 const singleCfg={
  sag:{video:$('singleSagVideo'),canvas:$('singleSagCanvas'),file:$('singleSagFile'),play:$('singleSagPlay'),speed:$('singleSagSpeed'),capture:$('singleSagCapture'),status:$('singleSagState'),time:$('singleSagTime'),placeholder:$('singleSagPlaceholder'),back:$('singleSagBack'),next:$('singleSagNext')},
@@ -498,4 +497,4 @@ window.addEventListener('beforeunload',()=>{
 });
 </script>
 </body>
-</html> 
+ </html>
