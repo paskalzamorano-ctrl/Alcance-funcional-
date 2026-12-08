@@ -94,6 +94,10 @@ th{color:var(--muted);font-size:10px;text-transform:uppercase}
 .single-video{display:none}.single-video.active{display:block}
 .session-code{font-size:27px;font-weight:800;letter-spacing:.17em;color:var(--accent-dark);background:var(--accent-soft);padding:12px 18px;border-radius:10px;display:inline-block}
 .camera-preview{width:100%;max-height:300px;background:#101a21;border-radius:12px;object-fit:contain}
+.live-feed-box{position:relative;width:100%;height:300px;background:#101a21;border-radius:12px;overflow:hidden;display:grid;place-items:center}
+.live-feed-box video,.live-feed-box canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.live-feed-box canvas{pointer-events:none}
+.live-feed-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
 .session-layout{display:grid;grid-template-columns:1fr 1fr;gap:16px}
 .result-block{margin-top:15px}
 .result-block h3{font-size:14px;margin:0 0 9px}
@@ -121,7 +125,7 @@ th{color:var(--muted);font-size:10px;text-transform:uppercase}
 </section>
 <section class="workspace" id="workspace">
  <div class="workspace-head"><div class="workspace-title"><button class="back-btn" id="backHome">← Volver</button><div><h2 id="workspaceTitle">Cargar dos videos</h2><p id="workspaceSubtitle">Importa los videos del mismo intento.</p></div></div><div class="status" id="engineStatus">Preparando detector</div></div>
- <div class="tabs"><button class="tab active" data-tab="capture">01 · Videos</button><button class="tab" data-tab="results">02 · Indicadores</button><button class="tab" data-tab="records">03 · Registros</button></div>
+ <div class="tabs"><button class="tab active" data-tab="capture">01 · Videos</button><button class="tab" data-tab="results" id="tabResults">02 · Indicadores</button><button class="tab" data-tab="records" id="tabRecords">03 · Registros</button></div>
  <section class="panel active" id="capture-upload">
   <div class="grid">
    <article class="card">
@@ -155,8 +159,18 @@ th{color:var(--muted);font-size:10px;text-transform:uppercase}
    </div>
   </div>
   <div class="card" style="margin-top:16px"><h2>Configuración de cámara</h2><div class="two" style="margin-top:12px"><div class="field"><label for="cameraPlane">Plano de grabación</label><select id="cameraPlane"><option value="sag">Sagital · lateral</option><option value="front">Frontal · anterior</option></select></div><div class="field"><label for="cameraFacing">Cámara del dispositivo</label><select id="cameraFacing"><option value="environment">Trasera</option><option value="user">Frontal</option></select></div></div>
-   <video id="livePreview" class="camera-preview" autoplay muted playsinline style="margin-top:14px"></video><div class="controls"><button class="btn" id="startCamera">Activar cámara</button><button class="btn primary" id="startRecording" disabled>Iniciar grabación sincronizada</button><button class="btn" id="stopRecording" disabled>Detener y guardar</button></div><div class="small-label" id="recordingStatus" style="text-align:center;margin-top:9px">Cámara desactivada.</div>
-   <div class="note">El dispositivo principal inicia ambas grabaciones mediante una señal programada. La conexión coordina el inicio, pero la latencia de red y del navegador puede producir pequeñas diferencias. Cada dispositivo descarga su propio video; realiza una palmada visible o audible al inicio para facilitar la comprobación posterior.</div>
+   <div id="liveGrid" style="margin-top:14px">
+    <div id="localPreviewBox">
+     <div class="live-feed-head hidden" id="localLiveHead"><span class="small-label">Este dispositivo (Principal)</span><span class="tag green" id="localPlaneTag">SAGITAL</span></div>
+     <div class="live-feed-box"><div class="placeholder" id="localPlaceholder">Activa tu cámara para ver la vista previa</div><video id="livePreview" autoplay muted playsinline></video><canvas id="liveLocalCanvas"></canvas></div>
+    </div>
+    <div id="remotePreviewBox" class="hidden">
+     <div class="live-feed-head"><span class="small-label">Segundo dispositivo (En vivo)</span><span class="tag green" id="remotePlaneTag">FRONTAL</span></div>
+     <div class="live-feed-box"><div class="placeholder" id="remotePlaceholder">Esperando video en vivo del segundo dispositivo…</div><video id="remotePreview" autoplay muted playsinline></video><canvas id="liveRemoteCanvas"></canvas></div>
+    </div>
+   </div>
+   <div class="controls"><button class="btn" id="startCamera">Activar cámara</button><button class="btn primary" id="startRecording" disabled>Iniciar grabación sincronizada</button><button class="btn" id="stopRecording" disabled>Detener y guardar</button></div><div class="small-label" id="recordingStatus" style="text-align:center;margin-top:9px">Cámara desactivada.</div>
+   <div class="note">El dispositivo principal muestra ambos videos en vivo, inicia ambas grabaciones mediante una señal programada y calcula automáticamente los resultados de los dos planos al finalizar. Cada dispositivo descarga su propio video localmente.</div>
   </div>
  </section>
  <div class="card" style="margin-top:18px"><h2>Datos de la evaluación</h2><div class="two" style="margin-top:12px"><div class="field"><label for="participant">Nombre o código del participante</label><input id="participant" placeholder="Ej. Participante 01"></div><div class="field"><label for="trial">Intento o evaluación</label><input id="trial" placeholder="Ej. Evaluación 1"></div></div><div class="field" style="margin-top:12px"><label for="notes">Observaciones</label><input id="notes" placeholder="Observaciones opcionales"></div></div>
@@ -184,11 +198,14 @@ th{color:var(--muted);font-size:10px;text-transform:uppercase}
 <script>
 const $=id=>document.getElementById(id);
 const STORAGE_KEY='biokineticLabFRTRecords_v2';
+const PEER_OPTS={config:{iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'}]}};
 const state={
  pose:{},ready:{sag:false,front:false},records:[],latest:{sag:null,front:null},
  busy:{sag:false,front:false},pending:{sag:false,front:false},streams:{},
- peer:null,connection:null,role:null,clockOffset:0,recorder:null,recordedChunks:[],
+ peer:null,connection:null,mediaCall:null,role:null,remotePlane:null,clockOffset:0,
+ recorder:null,recordedChunks:[],
  samples:{sag:[],front:[]},activeVideo:{sag:null,front:null},analysis:{sag:null,front:null},
+ liveRecording:false,liveStartMs:0,liveTargets:{sag:null,front:null},
  timers:{start:null},lastSaved:{sag:null,front:null}
 };
 try{const saved=JSON.parse(localStorage.getItem(STORAGE_KEY)||'[]');if(Array.isArray(saved))state.records=saved}catch(e){}
@@ -202,6 +219,23 @@ const singleCfg={
 };
 let currentMode='upload';
 function setEngine(message,ready=false){$('engineStatus').textContent=message;$('engineStatus').classList.toggle('ready',ready)}
+function applyRoleUI(role){
+ const isJoiner=role==='joiner'&&currentMode==='live';
+ $('tabResults').classList.toggle('hidden',isJoiner);
+ $('tabRecords').classList.toggle('hidden',isJoiner);
+ if(isJoiner)showTab('capture');
+ const isHost=role==='host'&&currentMode==='live';
+ $('liveGrid').classList.toggle('session-layout',isHost);
+ $('localLiveHead').classList.toggle('hidden',!isHost);
+ $('remotePreviewBox').classList.toggle('hidden',!isHost);
+ updateLiveLabels();
+}
+function updateLiveLabels(){
+ const localPlane=$('cameraPlane').value;
+ const remotePlane=state.remotePlane||(localPlane==='sag'?'front':'sag');
+ $('localPlaneTag').textContent=localPlane==='sag'?'SAGITAL':'FRONTAL';
+ $('remotePlaneTag').textContent=remotePlane==='sag'?'SAGITAL':'FRONTAL';
+}
 function showWorkspace(mode){
  currentMode=mode;$('home').style.display='none';$('workspace').classList.add('active');
  const titles={upload:['Cargar dos videos','Importa el mismo intento desde los planos frontal y sagital.'],single:['Analizar un solo plano','Selecciona el plano que deseas analizar.'],live:['Dos dispositivos','Configura las cámaras para registrar el mismo intento.']};
@@ -209,8 +243,9 @@ function showWorkspace(mode){
  document.querySelectorAll('.panel[id^="capture-"]').forEach(p=>p.classList.remove('active'));
  $('capture-'+mode).classList.add('active');showTab('capture');
  if(mode==='single')setSinglePlane('sag');
+ applyRoleUI(mode==='live'?state.role:null);
 }
-function showHome(){$('workspace').classList.remove('active');$('home').style.display='block'}
+function showHome(){$('workspace').classList.remove('active');$('home').style.display='block';applyRoleUI(null)}
 document.querySelectorAll('[data-workspace]').forEach(b=>b.addEventListener('click',()=>showWorkspace(b.dataset.workspace)));
 $('backHome').addEventListener('click',showHome);
 function showTab(id){
@@ -245,7 +280,7 @@ function calcFront(l){
 }
 function draw(ctx,canvas,l){
  ctx.clearRect(0,0,canvas.width,canvas.height);if(!l)return;
- const chains=[[11,12,24,26,28],[11,23,25,27],[23,24],[11,12]];
+ const chains=[[11,12,24,26,28],[11,23,25,27],[23,24],[11,12],[11,13,15],[12,14,16]];
  ctx.lineWidth=Math.max(2,canvas.width*.004);ctx.strokeStyle='#75c9bd';ctx.fillStyle='#e9fff9';
  chains.forEach(chain=>{ctx.beginPath();let started=false;chain.forEach(i=>{const p=l[i];if(!visible(p)){started=false;return}const x=p.x*canvas.width,y=p.y*canvas.height;if(!started){ctx.moveTo(x,y);started=true}else ctx.lineTo(x,y)});ctx.stroke()});
  l.forEach((p,i)=>{if(i>32||!visible(p))return;ctx.beginPath();ctx.arc(p.x*canvas.width,p.y*canvas.height,Math.max(2,canvas.width*.005),0,Math.PI*2);ctx.fill()});
@@ -268,6 +303,16 @@ async function initPose(){
    pose.onResults(results=>{
     const landmarks=results.poseLandmarks,m=landmarks?(kind==='sag'?calcSag(landmarks):calcFront(landmarks)):null;
     state.latest[kind]=m;
+    if(state.liveRecording&&state.role==='host'&&state.liveTargets[kind]){
+     if(m){
+      const samples=state.samples[kind],now=(performance.now()-state.liveStartMs)/1000;
+      if(!samples.length||now-samples[samples.length-1].time>=.08)samples.push({time:now,...m});
+     }
+     const liveCanvas=state.liveTargets[kind].canvas;
+     if(landmarks)draw(liveCanvas.getContext('2d'),liveCanvas,landmarks);
+     else liveCanvas.getContext('2d').clearRect(0,0,liveCanvas.width,liveCanvas.height);
+     return;
+    }
     const active=state.activeVideo[kind];
     if(active&&!active.paused&&!active.ended&&m){
      const samples=state.samples[kind],now=active.currentTime;
@@ -291,13 +336,24 @@ function updateAllCaptures(kind,m){
  singleCfg[kind].status.textContent=available?'Puntos corporales detectados':'Esperando puntos corporales visibles';
 }
 async function processFrame(kind,video){
- if(!state.ready[kind]||video.readyState<2)return;
+ if(!state.ready[kind]||!video||video.readyState<2||!video.videoWidth)return;
  if(state.busy[kind]){state.pending[kind]=true;return}
  state.busy[kind]=true;
  try{do{state.pending[kind]=false;await state.pose[kind].send({image:video})}while(state.pending[kind])}
  catch(e){console.error(e)}finally{state.busy[kind]=false}
 }
 function animationLoop(kind,video){if(video.paused||video.ended)return;processFrame(kind,video);requestAnimationFrame(()=>animationLoop(kind,video))}
+function liveAnimationLoop(){
+ if(!state.liveRecording||state.role!=='host')return;
+ for(const kind of ['sag','front']){
+  const t=state.liveTargets[kind];
+  if(t&&t.video&&t.video.readyState>=2&&t.video.videoWidth){
+   if(t.canvas.width!==t.video.videoWidth||t.canvas.height!==t.video.videoHeight){t.canvas.width=t.video.videoWidth;t.canvas.height=t.video.videoHeight}
+   processFrame(kind,t.video);
+  }
+ }
+ requestAnimationFrame(liveAnimationLoop);
+}
 function setVideoSource(c,kind){
  const video=c.video;
  c.file.addEventListener('change',()=>{
@@ -336,7 +392,7 @@ function capture(kind,video){
 }
 function median(values){if(!values.length)return 0;const a=[...values].sort((x,y)=>x-y),m=Math.floor(a.length/2);return a.length%2?a[m]:(a[m-1]+a[m])/2}
 function analyzeMovement(kind){
- const s=state.samples[kind];if(s.length<4){$(''+kind+'Metrics').innerHTML='<div class="note warning">No se detectaron suficientes cuadros con el cuerpo visible. Revisa el encuadre y vuelve a reproducir el video completo.</div>';return}
+ const s=state.samples[kind];if(s.length<4){$(''+kind+'Metrics').innerHTML='<div class="note warning">No se detectaron suficientes cuadros con el cuerpo visible. Revisa el encuadre y vuelve a intentarlo.</div>';return}
  const initial=s.filter(p=>p.time<=s[0].time+.45),start={
   ...s[0],
   wristX:median(initial.map(p=>p.wristX)),
@@ -346,7 +402,7 @@ function analyzeMovement(kind){
   ankleX:median(initial.map(p=>p.ankleX)),ankleY:median(initial.map(p=>p.ankleY)),
   bodyHeight:median(initial.map(p=>p.bodyHeight))
  };
- const maxReach=s.reduce((best,p)=>p.wristX>best.wristX?p:best,s[0]);
+ const maxReach=s.reduce((best,p)=>Math.abs(p.wristX-start.wristX)>Math.abs(best.wristX-start.wristX)?p:best,s[0]);
  const duration=Math.max(0,maxReach.time-start.time);
  const reachPct=Math.abs(maxReach.wristX-start.wristX)/Math.max(.01,start.bodyHeight)*100;
  const trunkEnd=maxReach.trunkAngle??0,trunkStart=start.trunkAngle??0;
@@ -416,67 +472,142 @@ $('exportCsv').addEventListener('click',exportCSV);$('exportJson').addEventListe
 $('clearRecords').addEventListener('click',()=>{if(confirm('¿Borrar todos los registros guardados en este navegador?')){state.records=[];persistRecords();renderRecords()}});
 $('importJson').addEventListener('change',async e=>{const f=e.target.files?.[0];if(!f)return;try{const d=JSON.parse(await f.text());if(!Array.isArray(d.records))throw new Error();state.records=d.records;persistRecords();renderRecords();$('importStatus').textContent=d.records.length+' registros cargados'}catch(err){$('importStatus').textContent='Archivo JSON no válido'}});
 function loadPeer(){return new Promise((resolve,reject)=>{if(window.Peer){resolve();return}const s=document.createElement('script');s.src='https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js';s.onload=()=>window.Peer?resolve():reject(new Error('No se pudo iniciar el servicio'));s.onerror=()=>reject(new Error('No se pudo cargar el servicio'));document.head.appendChild(s)})}
-function setConnectionStatus(message){$('connectionStatus').textContent=message;$('recordingStatus').textContent=message}
+function sendVideoToHost(){
+ if(state.role!=='joiner'||!state.connection?.open||!state.streams.local||!state.peer)return;
+ if(state.mediaCall){try{state.mediaCall.close()}catch(e){}}
+ state.mediaCall=state.peer.call(state.connection.peer,state.streams.local);
+ state.connection.send({type:'PLANE_INFO',plane:$('cameraPlane').value});
+ $('connectionStatus').textContent='Conectado · transmitiendo video en vivo al dispositivo principal';
+}
 function setupConnection(conn,role){
- state.connection=conn;state.role=role;
+ state.connection=conn;state.role=role;applyRoleUI(role);
  conn.on('open',()=>{
-  $('connectionStatus').textContent='Dispositivos conectados.';
+  $('connectionStatus').textContent=role==='host'?'Segundo dispositivo conectado. Esperando su cámara en vivo…':'Conectado al dispositivo principal. Activa tu cámara para transmitir.';
   $('startRecording').disabled=!state.streams.local||role!=='host';
-  if(role==='joiner'){const sent=Date.now();conn.send({type:'PING',sent});}
+  if(role==='host'){
+   conn.send({type:'HOST_PLANE',plane:$('cameraPlane').value});
+  }else{
+   const sent=Date.now();conn.send({type:'PING',sent});
+   conn.send({type:'PLANE_INFO',plane:$('cameraPlane').value});
+   sendVideoToHost();
+  }
  });
  conn.on('data',data=>{
   if(!data||typeof data!=='object')return;
   if(data.type==='PING'&&role==='host')conn.send({type:'PONG',sent:data.sent,hostTime:Date.now()});
-  if(data.type==='PONG'&&role==='joiner'){state.clockOffset=data.hostTime-(data.sent+Date.now())/2;$('connectionStatus').textContent='Conectado · reloj coordinado';}
+  if(data.type==='PONG'&&role==='joiner'){state.clockOffset=data.hostTime-(data.sent+Date.now())/2;$('connectionStatus').textContent=state.streams.local?'Conectado · transmitiendo video en vivo':'Conectado · reloj coordinado (activa tu cámara)';}
+  if(data.type==='HOST_PLANE'&&role==='joiner'){
+   if($('cameraPlane').value===data.plane){
+    $('cameraPlane').value=data.plane==='sag'?'front':'sag';
+    if(state.streams.local)$('recordingStatus').textContent='Cámara activa · '+$('cameraPlane').selectedOptions[0].textContent;
+   }
+   conn.send({type:'PLANE_INFO',plane:$('cameraPlane').value});
+  }
+  if(data.type==='PLANE_INFO'&&role==='host'){state.remotePlane=data.plane;updateLiveLabels();}
   if(data.type==='START_AT'&&role==='joiner'){const delay=Math.max(0,data.hostTime-(Date.now()+state.clockOffset));scheduleRecording(delay,false)}
   if(data.type==='STOP'&&role==='joiner')stopLocalRecording();
   if(data.type==='STATUS')$('connectionStatus').textContent=data.message;
  });
- conn.on('close',()=>{$('connectionStatus').textContent='Conexión cerrada.';$('startRecording').disabled=true});
+ conn.on('close',()=>{
+  $('connectionStatus').textContent='Conexión cerrada.';$('startRecording').disabled=true;
+  if(role==='host'){
+   state.streams.remote=null;$('remotePreview').srcObject=null;$('remotePlaceholder').classList.remove('hidden');
+   $('remotePlaceholder').textContent='Segundo dispositivo desconectado.';
+  }
+ });
  conn.on('error',e=>{$('connectionStatus').textContent='Error de conexión: '+e.message});
 }
 $('createSession').addEventListener('click',async()=>{
  const area=$('sessionCodeArea');area.textContent='Creando sesión…';
  try{
   await loadPeer();if(state.peer)state.peer.destroy();
-  const code=String(Math.floor(100000+Math.random()*900000)),peer=new Peer('bklab-'+code);state.peer=peer;state.role='host';
+  const code=String(Math.floor(100000+Math.random()*900000)),peer=new Peer('bklab-'+code,PEER_OPTS);state.peer=peer;state.role='host';state.remotePlane=null;
+  applyRoleUI('host');
   peer.on('open',()=>{area.innerHTML='<div class="session-code">'+code+'</div><p class="sub">Comparte este código con el segundo dispositivo.</p>';$('connectionStatus').textContent='Esperando al segundo dispositivo…'});
   peer.on('connection',conn=>{if(state.connection)state.connection.close();setupConnection(conn,'host')});
+  peer.on('call',call=>{
+   if(state.mediaCall){try{state.mediaCall.close()}catch(e){}}
+   state.mediaCall=call;
+   call.answer();
+   call.on('stream',remoteStream=>{
+    state.streams.remote=remoteStream;
+    const rv=$('remotePreview');rv.srcObject=remoteStream;rv.play().catch(()=>{});
+    $('remotePlaceholder').classList.add('hidden');
+    $('connectionStatus').textContent='Conectado · recibiendo video en vivo del segundo dispositivo';
+    $('startRecording').disabled=!state.streams.local;
+    updateLiveLabels();
+   });
+   call.on('close',()=>{
+    state.streams.remote=null;$('remotePreview').srcObject=null;$('remotePlaceholder').classList.remove('hidden');
+    $('remotePlaceholder').textContent='Transmisión de video detenida.';
+   });
+  });
   peer.on('error',e=>{area.textContent='No se pudo crear la sesión: '+e.message});
  }catch(e){area.textContent='No se pudo crear la sesión: '+e.message}
 });
 $('joinSession').addEventListener('click',async()=>{
  const code=$('joinCode').value.trim();if(!/^\d{6}$/.test(code)){$('connectionStatus').textContent='Ingresa un código válido de 6 dígitos.';return}
  try{
-  await loadPeer();if(state.peer)state.peer.destroy();const peer=new Peer();state.peer=peer;state.role='joiner';
+  await loadPeer();if(state.peer)state.peer.destroy();const peer=new Peer(PEER_OPTS);state.peer=peer;state.role='joiner';
+  applyRoleUI('joiner');
   peer.on('open',()=>{const conn=peer.connect('bklab-'+code,{reliable:true});setupConnection(conn,'joiner')});
   peer.on('error',e=>$('connectionStatus').textContent='No se pudo conectar: '+e.message);
  }catch(e){$('connectionStatus').textContent='No se pudo conectar: '+e.message}
+});
+$('cameraPlane').addEventListener('change',()=>{
+ updateLiveLabels();
+ if(state.connection?.open){
+  if(state.role==='host')state.connection.send({type:'HOST_PLANE',plane:$('cameraPlane').value});
+  if(state.role==='joiner')state.connection.send({type:'PLANE_INFO',plane:$('cameraPlane').value});
+ }
 });
 $('startCamera').addEventListener('click',async()=>{
  try{
   if(!navigator.mediaDevices?.getUserMedia)throw new Error('Activa la página mediante HTTPS para utilizar la cámara.');
   if(state.streams.local)state.streams.local.getTracks().forEach(t=>t.stop());
   const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:$('cameraFacing').value},audio:true});
-  state.streams.local=stream;$('livePreview').srcObject=stream;$('recordingStatus').textContent='Cámara activa · '+$('cameraPlane').selectedOptions[0].textContent;
+  state.streams.local=stream;$('livePreview').srcObject=stream;$('localPlaceholder').classList.add('hidden');
+  $('recordingStatus').textContent='Cámara activa · '+$('cameraPlane').selectedOptions[0].textContent;
   $('startRecording').disabled=!(state.connection?.open&&state.role==='host');
+  if(state.role==='joiner'&&state.connection?.open)sendVideoToHost();
  }catch(e){$('recordingStatus').textContent='No se pudo activar la cámara: '+e.message}
 });
 function createRecorder(){
  const stream=state.streams.local;if(!stream)return false;
  if(!window.MediaRecorder){$('recordingStatus').textContent='Este navegador no admite grabación.';return false}
- const mime=['video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'].find(t=>MediaRecorder.isTypeSupported(t));
+ const mime=['video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm','video/mp4'].find(t=>MediaRecorder.isTypeSupported(t));
  if(!mime){$('recordingStatus').textContent='Formato de grabación no compatible.';return false}
  state.recordedChunks=[];state.recorder=new MediaRecorder(stream,{mimeType:mime});
  state.recorder.ondataavailable=e=>{if(e.data?.size)state.recordedChunks.push(e.data)};
  state.recorder.onstop=()=>{
+  const ext=mime.includes('mp4')?'mp4':'webm';
   const blob=new Blob(state.recordedChunks,{type:mime}),url=URL.createObjectURL(blob),a=document.createElement('a');
-  a.href=url;a.download='biokinetic_'+$('cameraPlane').value+'_'+Date.now()+'.webm';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
-  $('recordingStatus').textContent='Grabación guardada en este dispositivo.';
+  a.href=url;a.download='biokinetic_'+$('cameraPlane').value+'_'+Date.now()+'.'+ext;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+  if(state.role!=='host')$('recordingStatus').textContent='Grabación guardada en este dispositivo. Los resultados se muestran en el dispositivo principal.';
  };
  return true;
 }
-function startLocalRecording(){if(!createRecorder())return;try{state.recorder.start(250);$('recordingStatus').textContent='Grabando sincronizadamente · '+$('cameraPlane').selectedOptions[0].textContent;$('stopRecording').disabled=false;$('startRecording').disabled=true}catch(e){$('recordingStatus').textContent='No se pudo iniciar la grabación.'}}
+function startLocalRecording(){
+ if(!createRecorder())return;
+ try{
+  state.recorder.start(250);
+  if(state.role==='host'){
+   const localPlane=$('cameraPlane').value;
+   const remotePlane=(state.remotePlane&&state.remotePlane!==localPlane)?state.remotePlane:(localPlane==='sag'?'front':'sag');
+   state.liveTargets={sag:null,front:null};
+   state.liveTargets[localPlane]={video:$('livePreview'),canvas:$('liveLocalCanvas')};
+   if(state.streams.remote)state.liveTargets[remotePlane]={video:$('remotePreview'),canvas:$('liveRemoteCanvas')};
+   state.samples.sag=[];state.samples.front=[];
+   state.liveStartMs=performance.now();
+   state.liveRecording=true;
+   liveAnimationLoop();
+   $('recordingStatus').textContent='Grabando y analizando ambos planos en vivo…';
+  }else{
+   $('recordingStatus').textContent='Grabando sincronizadamente · '+$('cameraPlane').selectedOptions[0].textContent;
+  }
+  $('stopRecording').disabled=false;$('startRecording').disabled=true;
+ }catch(e){$('recordingStatus').textContent='No se pudo iniciar la grabación.'}
+}
 function scheduleRecording(delay,sendSignal){
  clearTimeout(state.timers.start);
  state.timers.start=setTimeout(()=>startLocalRecording(),delay);
@@ -485,16 +616,37 @@ function scheduleRecording(delay,sendSignal){
 $('startRecording').addEventListener('click',()=>{
  if(state.role!=='host'||!state.connection?.open){$('recordingStatus').textContent='Primero conecta el segundo dispositivo mediante el código.';return}
  if(!state.streams.local){$('recordingStatus').textContent='Activa la cámara antes de iniciar.';return}
+ if(!state.streams.remote){$('recordingStatus').textContent='Activa la cámara en el segundo dispositivo para recibir su video en vivo antes de grabar.';return}
  $('recordingStatus').textContent='Preparando inicio sincronizado…';scheduleRecording(3000,true);
 });
-function stopLocalRecording(){clearTimeout(state.timers.start);if(state.recorder&&state.recorder.state!=='inactive')state.recorder.stop();$('stopRecording').disabled=true;$('startRecording').disabled=!(state.role==='host'&&state.connection?.open&&state.streams.local)}
+function stopLocalRecording(){
+ clearTimeout(state.timers.start);
+ const wasHostLive=state.liveRecording&&state.role==='host';
+ state.liveRecording=false;
+ if(state.recorder&&state.recorder.state!=='inactive')state.recorder.stop();
+ $('stopRecording').disabled=true;$('startRecording').disabled=!(state.role==='host'&&state.connection?.open&&state.streams.local);
+ if(wasHostLive){
+  setTimeout(()=>{
+   analyzeMovement('sag');
+   analyzeMovement('front');
+   const lc=$('liveLocalCanvas'),rc=$('liveRemoteCanvas');
+   lc.getContext('2d').clearRect(0,0,lc.width,lc.height);
+   rc.getContext('2d').clearRect(0,0,rc.width,rc.height);
+   state.liveTargets={sag:null,front:null};
+   $('recordingStatus').textContent='Grabación guardada y resultados de ambos planos calculados.';
+   showTab('results');
+  },400);
+ }
+}
 $('stopRecording').addEventListener('click',()=>{if(state.role==='host'&&state.connection?.open)state.connection.send({type:'STOP'});stopLocalRecording()});
 setVideoSource(cfg.sag,'sag');setVideoSource(cfg.front,'front');setVideoSource(singleCfg.sag,'sag');setVideoSource(singleCfg.front,'front');
 renderRecords();initPose();
 window.addEventListener('beforeunload',()=>{
  [...Object.values(cfg),...Object.values(singleCfg)].forEach(c=>{if(c.video.dataset.url)URL.revokeObjectURL(c.video.dataset.url)});
- Object.values(state.streams).forEach(s=>s?.getTracks().forEach(t=>t.stop()));if(state.peer)state.peer.destroy();
+ Object.values(state.streams).forEach(s=>s?.getTracks().forEach(t=>t.stop()));
+ if(state.mediaCall){try{state.mediaCall.close()}catch(e){}}
+ if(state.peer)state.peer.destroy();
 });
 </script>
 </body>
- </html>
+</html>
