@@ -170,7 +170,7 @@ th{color:var(--muted);font-size:10px;text-transform:uppercase}
     </div>
    </div>
    <div class="controls"><button class="btn" id="startCamera">Activar cámara</button><button class="btn primary" id="startRecording" disabled>Iniciar grabación sincronizada</button><button class="btn" id="stopRecording" disabled>Detener y guardar</button></div><div class="small-label" id="recordingStatus" style="text-align:center;margin-top:9px">Cámara desactivada.</div>
-   <div class="note">El dispositivo principal muestra ambos videos en vivo, inicia ambas grabaciones mediante una señal programada y procesa los resultados de los dos planos inmediatamente al detener la grabación. Cada dispositivo descarga su propio video localmente.</div>
+   <div class="note">El dispositivo principal muestra ambos videos en vivo con los puntos corporales de referencia, inicia ambas grabaciones mediante una señal programada y procesa los resultados de los dos planos inmediatamente al detener la grabación. Cada dispositivo descarga su propio video localmente.</div>
   </div>
  </section>
  <div class="card" style="margin-top:18px"><h2>Datos de la evaluación</h2><div class="two" style="margin-top:12px"><div class="field"><label for="participant">Nombre o código del participante</label><input id="participant" placeholder="Ej. Participante 01"></div><div class="field"><label for="trial">Intento o evaluación</label><input id="trial" placeholder="Ej. Evaluación 1"></div></div><div class="field" style="margin-top:12px"><label for="notes">Observaciones</label><input id="notes" placeholder="Observaciones opcionales"></div></div>
@@ -199,6 +199,9 @@ th{color:var(--muted);font-size:10px;text-transform:uppercase}
 const $=id=>document.getElementById(id);
 const STORAGE_KEY='biokineticLabFRTRecords_v2';
 const PEER_OPTS={config:{iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'}]}};
+const liveWorkCanvas=document.createElement('canvas');
+const liveWorkCtx=liveWorkCanvas.getContext('2d',{willReadFrequently:false});
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const state={
  pose:null,poseReady:false,poseQueue:Promise.resolve(),poseHandler:null,
  records:[],latest:{sag:null,front:null},
@@ -207,7 +210,7 @@ const state={
  recorder:null,recordedChunks:[],remoteRecorder:null,remoteChunks:[],
  remoteSnapshots:[],snapshotTimer:null,
  samples:{sag:[],front:[]},activeVideo:{sag:null,front:null},analysis:{sag:null,front:null},
- liveRecording:false,liveStartMs:0,timers:{start:null}
+ liveRecording:false,analyzingLive:false,liveOverlayRunning:false,liveStartMs:0,timers:{start:null}
 };
 try{const saved=JSON.parse(localStorage.getItem(STORAGE_KEY)||'[]');if(Array.isArray(saved))state.records=saved}catch(e){}
 const cfg={
@@ -225,6 +228,9 @@ function ensureLiveVideosPlaying(){
  if(state.streams.local){lv.muted=true;lv.playsInline=true;if(lv.paused)lv.play().catch(()=>{})}
  if(state.streams.remote){rv.muted=true;rv.playsInline=true;if(rv.paused)rv.play().catch(()=>{})}
 }
+function clearCanvas(canvas){
+ if(canvas&&canvas.width&&canvas.height)canvas.getContext('2d').clearRect(0,0,canvas.width,canvas.height);
+}
 function applyRoleUI(role){
  const isJoiner=role==='joiner'&&currentMode==='live';
  $('tabResults').classList.toggle('hidden',isJoiner);
@@ -236,6 +242,7 @@ function applyRoleUI(role){
  $('remotePreviewBox').classList.toggle('hidden',!isHost);
  updateLiveLabels();
  ensureLiveVideosPlaying();
+ ensureLiveOverlayLoop();
 }
 function updateLiveLabels(){
  const localPlane=$('cameraPlane').value;
@@ -259,7 +266,7 @@ function showTab(id){
  document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t.dataset.tab===id));
  document.querySelectorAll('.panel').forEach(p=>{if(p.id==='results'||p.id==='records')p.classList.toggle('active',p.id===id)});
  const cap=$('capture-'+currentMode);if(cap)cap.classList.toggle('active',id==='capture');
- if(id==='capture'&&currentMode==='live')ensureLiveVideosPlaying();
+ if(id==='capture'&&currentMode==='live'){ensureLiveVideosPlaying();ensureLiveOverlayLoop();}
 }
 document.querySelectorAll('.tab').forEach(b=>b.addEventListener('click',()=>showTab(b.dataset.tab)));
 function setSinglePlane(plane){
@@ -286,12 +293,37 @@ function calcFront(l){
  const bodyHeight=Math.hypot(sh.x-ank.x,sh.y-ank.y);if(bodyHeight<.1)return null;
  return{shoulderTilt:Math.atan2(rs.y-ls.y,rs.x-ls.x)*180/Math.PI,trunkAngle:segmentVertical(hip,sh),wristX:wr.x,wristY:wr.y,ankleX:ank.x,ankleY:ank.y,bodyHeight,shoulderHeightDiff:Math.abs(ls.y-rs.y),shoulderX:sh.x,shoulderY:sh.y};
 }
-function draw(ctx,canvas,l){
+function draw(ctx,canvas,l,valid=true){
  ctx.clearRect(0,0,canvas.width,canvas.height);if(!l)return;
- const chains=[[11,12,24,26,28],[11,23,25,27],[23,24],[11,12],[11,13,15],[12,14,16]];
- ctx.lineWidth=Math.max(2,canvas.width*.004);ctx.strokeStyle='#75c9bd';ctx.fillStyle='#e9fff9';
- chains.forEach(chain=>{ctx.beginPath();let started=false;chain.forEach(i=>{const p=l[i];if(!visible(p)){started=false;return}const x=p.x*canvas.width,y=p.y*canvas.height;if(!started){ctx.moveTo(x,y);started=true}else ctx.lineTo(x,y)});ctx.stroke()});
- l.forEach((p,i)=>{if(i>32||!visible(p))return;ctx.beginPath();ctx.arc(p.x*canvas.width,p.y*canvas.height,Math.max(2,canvas.width*.005),0,Math.PI*2);ctx.fill()});
+ const chains=[[11,12],[23,24],[11,23],[12,24],[11,13,15],[12,14,16],[23,25,27],[24,26,28]];
+ const refJoints=[11,12,13,14,15,16,23,24,25,26,27,28];
+ const baseDim=Math.min(canvas.width,canvas.height);
+ ctx.lineCap='round';
+ ctx.lineWidth=Math.max(2,baseDim*.0065);
+ ctx.strokeStyle=valid?'#75c9bd':'#f4b961';
+ chains.forEach(chain=>{
+  ctx.beginPath();let started=false;
+  chain.forEach(i=>{
+   const p=l[i];
+   if(!visible(p)){started=false;return}
+   const x=p.x*canvas.width,y=p.y*canvas.height;
+   if(!started){ctx.moveTo(x,y);started=true}else ctx.lineTo(x,y);
+  });
+  ctx.stroke();
+ });
+ const r=Math.max(3,baseDim*.01);
+ refJoints.forEach(i=>{
+  const p=l[i];
+  if(!visible(p))return;
+  const x=p.x*canvas.width,y=p.y*canvas.height;
+  ctx.beginPath();
+  ctx.fillStyle=(i===15||i===16)?'#ffd166':'#e9fff9';
+  ctx.arc(x,y,r,0,Math.PI*2);
+  ctx.fill();
+  ctx.lineWidth=Math.max(1.2,r*.35);
+  ctx.strokeStyle='#101a21';
+  ctx.stroke();
+ });
 }
 function loadScript(src){return new Promise((resolve,reject)=>{const s=document.createElement('script');s.src=src;s.crossOrigin='anonymous';s.async=true;s.onload=()=>window.Pose?resolve():reject(new Error('No se pudo iniciar MediaPipe'));s.onerror=()=>reject(new Error('No se pudo descargar MediaPipe'));document.head.appendChild(s)})}
 async function loadPoseLibrary(){
@@ -310,6 +342,7 @@ async function initPose(){
   pose.onResults(results=>{if(state.poseHandler)state.poseHandler(results)});
   state.pose=pose;state.poseReady=true;
   setEngine('Detector listo',true);
+  ensureLiveOverlayLoop();
  }catch(e){
   console.error(e);setEngine('Detector no disponible');
   const n=document.createElement('div');n.className='note warning';n.textContent='No se pudo iniciar el detector. Los videos podrán reproducirse, pero no habrá análisis automático.';
@@ -327,6 +360,51 @@ function sendToPose(imageSource){
  }));
  state.poseQueue=task.catch(()=>{});
  return task;
+}
+async function drawLiveSkeletonOn(video,canvas,plane){
+ if(!state.poseReady||!video||video.readyState<2||!video.videoWidth||!video.videoHeight)return 0;
+ const t0=performance.now();
+ const maxSide=256;
+ const scale=Math.min(1,maxSide/Math.max(video.videoWidth,video.videoHeight));
+ const w=Math.max(2,Math.round(video.videoWidth*scale));
+ const h=Math.max(2,Math.round(video.videoHeight*scale));
+ if(liveWorkCanvas.width!==w||liveWorkCanvas.height!==h){liveWorkCanvas.width=w;liveWorkCanvas.height=h}
+ if(canvas.width!==video.videoWidth||canvas.height!==video.videoHeight){canvas.width=video.videoWidth;canvas.height=video.videoHeight}
+ liveWorkCtx.drawImage(video,0,0,w,h);
+ const res=await sendToPose(liveWorkCanvas);
+ const l=res?.poseLandmarks||null;
+ const m=l?(plane==='sag'?calcSag(l):calcFront(l)):null;
+ draw(canvas.getContext('2d'),canvas,l,!!m);
+ return performance.now()-t0;
+}
+async function ensureLiveOverlayLoop(){
+ if(state.liveOverlayRunning)return;
+ state.liveOverlayRunning=true;
+ try{
+  while(true){
+   const onLiveTab=currentMode==='live'&&$('capture-live').classList.contains('active');
+   const hasAnyStream=!!(state.streams.local||state.streams.remote);
+   if(!onLiveTab||!hasAnyStream)break;
+   if(!state.poseReady||state.analyzingLive){await sleep(300);continue}
+   // En el segundo dispositivo pausamos el dibujo durante la grabacion para darle maxima fluidez al envio
+   if(state.role==='joiner'&&state.liveRecording){await sleep(350);continue}
+
+   let elapsed=0;
+   if(state.streams.local){
+    elapsed+=await drawLiveSkeletonOn($('livePreview'),$('liveLocalCanvas'),$('cameraPlane').value);
+   }
+   if(state.role==='host'&&state.streams.remote&&!state.analyzingLive){
+    const localPlane=$('cameraPlane').value;
+    const remotePlane=(state.remotePlane&&state.remotePlane!==localPlane)?state.remotePlane:(localPlane==='sag'?'front':'sag');
+    elapsed+=await drawLiveSkeletonOn($('remotePreview'),$('liveRemoteCanvas'),remotePlane);
+   }
+   // Pausa adaptativa: garantiza que el video en vivo nunca se congele en tablets o celulares
+   const minPause=state.liveRecording?260:160;
+   await sleep(Math.max(minPause,Math.round(elapsed*2.5)));
+  }
+ }finally{
+  state.liveOverlayRunning=false;
+ }
 }
 function updateAllCaptures(kind,m){
  const available=!!m;cfg[kind].capture.disabled=!available;singleCfg[kind].capture.disabled=!available;
@@ -350,7 +428,7 @@ async function processFrame(kind,video){
     if(!samples.length||now-samples[samples.length-1].time>=.08)samples.push({time:now,...m});
    }
    [cfg[kind],singleCfg[kind]].forEach(c=>{
-    if(c.video.src&&landmarks)draw(c.canvas.getContext('2d'),c.canvas,landmarks);
+    if(c.video.src&&landmarks)draw(c.canvas.getContext('2d'),c.canvas,landmarks,!!m);
     else if(c.video.src)c.canvas.getContext('2d').clearRect(0,0,c.canvas.width,c.canvas.height);
    });
    updateAllCaptures(kind,m);
@@ -515,7 +593,8 @@ function setupConnection(conn,role){
  conn.on('close',()=>{
   $('connectionStatus').textContent='Conexión cerrada.';$('startRecording').disabled=true;
   if(role==='host'){
-   state.streams.remote=null;$('remotePreview').srcObject=null;$('remotePlaceholder').classList.remove('hidden');
+   state.streams.remote=null;$('remotePreview').srcObject=null;clearCanvas($('liveRemoteCanvas'));
+   $('remotePlaceholder').classList.remove('hidden');
    $('remotePlaceholder').textContent='Segundo dispositivo desconectado.';
   }
  });
@@ -541,9 +620,11 @@ $('createSession').addEventListener('click',async()=>{
     $('startRecording').disabled=!state.streams.local;
     updateLiveLabels();
     ensureLiveVideosPlaying();
+    ensureLiveOverlayLoop();
    });
    call.on('close',()=>{
-    state.streams.remote=null;$('remotePreview').srcObject=null;$('remotePlaceholder').classList.remove('hidden');
+    state.streams.remote=null;$('remotePreview').srcObject=null;clearCanvas($('liveRemoteCanvas'));
+    $('remotePlaceholder').classList.remove('hidden');
     $('remotePlaceholder').textContent='Transmisión de video detenida.';
    });
   });
@@ -569,6 +650,7 @@ $('cameraPlane').addEventListener('change',()=>{
 async function openCamera(){
  if(!navigator.mediaDevices?.getUserMedia)throw new Error('Activa la página mediante HTTPS para utilizar la cámara.');
  if(state.streams.local)state.streams.local.getTracks().forEach(t=>t.stop());
+ clearCanvas($('liveLocalCanvas'));
  const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:$('cameraFacing').value},audio:false});
  state.streams.local=stream;
  const lv=$('livePreview');lv.muted=true;lv.playsInline=true;lv.srcObject=stream;
@@ -577,6 +659,7 @@ async function openCamera(){
  $('recordingStatus').textContent='Cámara activa · '+$('cameraPlane').selectedOptions[0].textContent;
  $('startRecording').disabled=!(state.connection?.open&&state.role==='host');
  if(state.role==='joiner'&&state.connection?.open)sendVideoToHost();
+ ensureLiveOverlayLoop();
 }
 $('startCamera').addEventListener('click',async()=>{
  try{await openCamera()}
@@ -644,6 +727,7 @@ function startLocalRecording(){
    startRemoteCapture();
    $('recordingStatus').textContent='Grabando ambos planos en vivo…';
   }else{
+   clearCanvas($('liveLocalCanvas'));
    $('recordingStatus').textContent='Grabando sincronizadamente · '+$('cameraPlane').selectedOptions[0].textContent;
   }
   $('stopRecording').disabled=false;$('startRecording').disabled=true;
@@ -726,19 +810,24 @@ async function processRecordedPlanes(localPlane,remotePlane,localBlob,remoteBlob
   $('recordingStatus').textContent='Grabación guardada, pero el detector no está disponible.';
   return;
  }
- $('recordingStatus').textContent='Procesando indicadores de ambos planos…';
- state.samples[localPlane]=await extractSamplesFromBlob(localPlane,localBlob,elapsedSec);
- if(remoteBlob&&remoteBlob.size>1024){
-  state.samples[remotePlane]=await extractSamplesFromBlob(remotePlane,remoteBlob,elapsedSec);
- }else if(snapshots.length){
-  state.samples[remotePlane]=await extractSamplesFromSnapshots(remotePlane,snapshots);
- }else{
-  state.samples[remotePlane]=[];
+ state.analyzingLive=true;
+ try{
+  $('recordingStatus').textContent='Procesando indicadores de ambos planos…';
+  state.samples[localPlane]=await extractSamplesFromBlob(localPlane,localBlob,elapsedSec);
+  if(remoteBlob&&remoteBlob.size>1024){
+   state.samples[remotePlane]=await extractSamplesFromBlob(remotePlane,remoteBlob,elapsedSec);
+  }else if(snapshots.length){
+   state.samples[remotePlane]=await extractSamplesFromSnapshots(remotePlane,snapshots);
+  }else{
+   state.samples[remotePlane]=[];
+  }
+  analyzeMovement('sag');
+  analyzeMovement('front');
+  $('recordingStatus').textContent='Grabación guardada y resultados de ambos planos calculados.';
+  showTab('results');
+ }finally{
+  state.analyzingLive=false;
  }
- analyzeMovement('sag');
- analyzeMovement('front');
- $('recordingStatus').textContent='Grabación guardada y resultados de ambos planos calculados.';
- showTab('results');
 }
 function stopLocalRecording(){
  clearTimeout(state.timers.start);
