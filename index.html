@@ -60,11 +60,16 @@ input[type=file]::file-selector-button{background:var(--accent-soft);color:var(-
 .video-wrap canvas{pointer-events:none}
 .placeholder{color:#aebbc2;font-size:12px;text-align:center;padding:15px;max-width:240px}
 .hidden{display:none!important}
+.scrubber-wrap{width:min(100%,300px);margin:10px auto 0;display:flex;align-items:center;gap:8px}
+.scrubber{width:100%;accent-color:var(--accent);cursor:pointer;height:5px}
+.scrubber:disabled{opacity:.4;cursor:not-allowed}
 .controls{display:flex;align-items:center;justify-content:center;gap:7px;flex-wrap:wrap;margin-top:11px}
 .btn{border:1px solid var(--line);background:white;color:var(--ink);padding:8px 11px;border-radius:9px;font-size:12px;font-weight:700}
 .btn.primary{background:var(--accent);border-color:var(--accent);color:white}
 .btn.primary:hover{background:var(--accent-dark)}
 .btn.dark{background:var(--header);border-color:var(--header);color:white}
+.btn.del{padding:4px 8px;font-size:11px;color:#8a4343;border-color:#ebd4d4;background:#fff8f8}
+.btn.del:hover{background:#fceaea}
 .btn:disabled{opacity:.45;cursor:not-allowed}
 select,.field input{border:1px solid var(--line);border-radius:9px;padding:8px 10px;background:white;color:var(--ink);font-size:12px}
 .small-label{font-size:11px;color:var(--muted);font-weight:700}
@@ -76,7 +81,7 @@ select,.field input{border:1px solid var(--line);border-radius:9px;padding:8px 1
 .metric .value{font-size:24px;font-weight:760;margin:3px 0}
 .metric .unit{font-size:11px;color:var(--muted)}
 .metric .desc{font-size:10px;color:var(--muted);margin-top:4px}
-.section-title{display:flex;align-items:center;gap:10px;margin:22px 0 12px}
+.section-title{display:flex;align-items:center;gap:10px;margin:22px 0 12px;flex-wrap:wrap}
 .section-title h2{font-size:18px;margin:0}.section-title span{font-size:11px;color:var(--muted)}
 .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .field{display:flex;flex-direction:column;gap:5px;min-width:0}
@@ -104,8 +109,8 @@ th{color:var(--muted);font-size:10px;text-transform:uppercase}
 .metric-note{font-size:10px;color:var(--muted);margin-top:5px}
 .comparison{font-size:11px;margin-top:7px;padding-top:7px;border-top:1px solid var(--line);color:var(--accent-dark)}
 @media(max-width:850px){.grid,.session-layout{grid-template-columns:1fr}.mode-grid{grid-template-columns:1fr}.mode-card{min-height:auto}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:520px){header{padding:15px}.header-note{display:none}main{padding:20px 11px 40px}.card{padding:13px}.two{grid-template-columns:1fr}.video-wrap{width:min(100%,280px)}.tab{padding:9px 11px}.workspace-title h2{font-size:17px}.mode-card{padding:17px}}
-@media print{header,.tabs,.drop,.controls,.footer,.status,.back-btn{display:none!important}body{background:white}main{max-width:none;padding:0}.panel{display:none!important}#records{display:block!important}.card{box-shadow:none}}
+@media(max-width:520px){header{padding:15px}.header-note{display:none}main{padding:20px 11px 40px}.card{padding:13px}.two{grid-template-columns:1fr}.video-wrap,.scrubber-wrap{width:min(100%,280px)}.tab{padding:9px 11px}.workspace-title h2{font-size:17px}.mode-card{padding:17px}}
+@media print{header,.tabs,.drop,.controls,.footer,.status,.back-btn,.scrubber-wrap,.no-print{display:none!important}body{background:white}main{max-width:none;padding:0}.panel{display:none!important}#records{display:block!important}.card{box-shadow:none}}
 </style>
 </head>
 <body>
@@ -129,26 +134,44 @@ th{color:var(--muted);font-size:10px;text-transform:uppercase}
  <section class="panel active" id="capture-upload">
   <div class="grid">
    <article class="card">
-    <div class="card-head"><div><h2>Vista sagital</h2><p class="sub">Plano lateral</p></div><span class="tag">SAGITAL</span></div>
+    <div class="card-head"><div><h2>Vista sagital</h2><p class="sub">Plano lateral · Alcance y estrategia de tronco</p></div><span class="tag">SAGITAL</span></div>
     <div class="drop"><strong>Seleccionar video sagital</strong><p>Video lateral del intento evaluado.</p><input type="file" id="sagFile" accept="video/*"></div>
     <div class="video-wrap"><div class="placeholder" id="sagPlaceholder">El video aparecerá aquí</div><video id="sagVideo" playsinline preload="metadata" class="hidden"></video><canvas id="sagCanvas"></canvas></div>
-    <div class="controls"><button class="btn primary" id="sagPlay" disabled>Reproducir</button><button class="btn" id="sagStepBack" disabled>− 1 cuadro</button><button class="btn" id="sagStep" disabled>+ 1 cuadro</button><select id="sagSpeed" disabled><option value="1">1×</option><option value=".75">0,75×</option><option value=".5" selected>0,5×</option><option value=".25">0,25×</option></select><span class="small-label" id="sagTime">00:00.00</span></div>
-    <div class="controls"><button class="btn dark" id="sagCapture" disabled>Registrar instante</button><span class="small-label" id="sagState">Sin video cargado</span></div>
+    <div class="scrubber-wrap"><input type="range" class="scrubber" id="sagScrub" min="0" max="1000" value="0" step="1" disabled><span class="small-label" id="sagTime">00:00.00</span></div>
+    <div class="controls"><button class="btn primary" id="sagPlay" disabled>Reproducir</button><button class="btn" id="sagStepBack" disabled>− 1 cuadro</button><button class="btn" id="sagStep" disabled>+ 1 cuadro</button><select id="sagSpeed" disabled><option value="1">1×</option><option value=".75">0,75×</option><option value=".5" selected>0,5×</option><option value=".25">0,25×</option></select></div>
+    <div class="controls"><button class="btn primary" id="sagAnalyze" disabled>Analizar video completo</button><button class="btn dark" id="sagCapture" disabled>Registrar instante</button></div>
+    <div class="small-label" id="sagState" style="text-align:center;margin-top:8px">Sin video cargado</div>
    </article>
    <article class="card">
-    <div class="card-head"><div><h2>Vista frontal</h2><p class="sub">Plano anterior</p></div><span class="tag">FRONTAL</span></div>
+    <div class="card-head"><div><h2>Vista frontal</h2><p class="sub">Plano anterior · Compensaciones posturales</p></div><span class="tag">FRONTAL</span></div>
     <div class="drop"><strong>Seleccionar video frontal</strong><p>Video anterior del mismo intento.</p><input type="file" id="frontFile" accept="video/*"></div>
     <div class="video-wrap"><div class="placeholder" id="frontPlaceholder">El video aparecerá aquí</div><video id="frontVideo" playsinline preload="metadata" class="hidden"></video><canvas id="frontCanvas"></canvas></div>
-    <div class="controls"><button class="btn primary" id="frontPlay" disabled>Reproducir</button><button class="btn" id="frontStepBack" disabled>− 1 cuadro</button><button class="btn" id="frontStep" disabled>+ 1 cuadro</button><select id="frontSpeed" disabled><option value="1">1×</option><option value=".75">0,75×</option><option value=".5" selected>0,5×</option><option value=".25">0,25×</option></select><span class="small-label" id="frontTime">00:00.00</span></div>
-    <div class="controls"><button class="btn dark" id="frontCapture" disabled>Registrar instante</button><span class="small-label" id="frontState">Sin video cargado</span></div>
+    <div class="scrubber-wrap"><input type="range" class="scrubber" id="frontScrub" min="0" max="1000" value="0" step="1" disabled><span class="small-label" id="frontTime">00:00.00</span></div>
+    <div class="controls"><button class="btn primary" id="frontPlay" disabled>Reproducir</button><button class="btn" id="frontStepBack" disabled>− 1 cuadro</button><button class="btn" id="frontStep" disabled>+ 1 cuadro</button><select id="frontSpeed" disabled><option value="1">1×</option><option value=".75">0,75×</option><option value=".5" selected>0,5×</option><option value=".25">0,25×</option></select></div>
+    <div class="controls"><button class="btn primary" id="frontAnalyze" disabled>Analizar video completo</button><button class="btn dark" id="frontCapture" disabled>Registrar instante</button></div>
+    <div class="small-label" id="frontState" style="text-align:center;margin-top:8px">Sin video cargado</div>
    </article>
   </div>
  </section>
  <section class="panel" id="capture-single">
   <div class="card"><div class="card-head"><div><h2>Seleccionar plano de análisis</h2><p class="sub">Elige el plano correspondiente al video que cargarás.</p></div></div>
    <div class="plane-selector"><button class="plane-option active" data-plane="sag">Sagital</button><button class="plane-option" data-plane="front">Frontal</button></div>
-   <div class="single-video active" id="single-sag"><div class="drop"><strong>Seleccionar video sagital</strong><p>Video del plano lateral.</p><input type="file" id="singleSagFile" accept="video/*"></div><div class="video-wrap"><div class="placeholder" id="singleSagPlaceholder">El video aparecerá aquí</div><video id="singleSagVideo" playsinline preload="metadata" class="hidden"></video><canvas id="singleSagCanvas"></canvas></div><div class="controls"><button class="btn primary" id="singleSagPlay" disabled>Reproducir</button><button class="btn" id="singleSagBack" disabled>− 1 cuadro</button><button class="btn" id="singleSagNext" disabled>+ 1 cuadro</button><select id="singleSagSpeed" disabled><option value="1">1×</option><option value=".75">0,75×</option><option value=".5" selected>0,5×</option><option value=".25">0,25×</option></select><span class="small-label" id="singleSagTime">00:00.00</span></div><div class="controls"><button class="btn dark" id="singleSagCapture" disabled>Registrar instante</button><span class="small-label" id="singleSagState">Sin video cargado</span></div></div>
-   <div class="single-video" id="single-front"><div class="drop"><strong>Seleccionar video frontal</strong><p>Video del plano anterior.</p><input type="file" id="singleFrontFile" accept="video/*"></div><div class="video-wrap"><div class="placeholder" id="singleFrontPlaceholder">El video aparecerá aquí</div><video id="singleFrontVideo" playsinline preload="metadata" class="hidden"></video><canvas id="singleFrontCanvas"></canvas></div><div class="controls"><button class="btn primary" id="singleFrontPlay" disabled>Reproducir</button><button class="btn" id="singleFrontBack" disabled>− 1 cuadro</button><button class="btn" id="singleFrontNext" disabled>+ 1 cuadro</button><select id="singleFrontSpeed" disabled><option value="1">1×</option><option value=".75">0,75×</option><option value=".5" selected>0,5×</option><option value=".25">0,25×</option></select><span class="small-label" id="singleFrontTime">00:00.00</span></div><div class="controls"><button class="btn dark" id="singleFrontCapture" disabled>Registrar instante</button><span class="small-label" id="singleFrontState">Sin video cargado</span></div></div>
+   <div class="single-video active" id="single-sag">
+    <div class="drop"><strong>Seleccionar video sagital</strong><p>Video del plano lateral.</p><input type="file" id="singleSagFile" accept="video/*"></div>
+    <div class="video-wrap"><div class="placeholder" id="singleSagPlaceholder">El video aparecerá aquí</div><video id="singleSagVideo" playsinline preload="metadata" class="hidden"></video><canvas id="singleSagCanvas"></canvas></div>
+    <div class="scrubber-wrap"><input type="range" class="scrubber" id="singleSagScrub" min="0" max="1000" value="0" step="1" disabled><span class="small-label" id="singleSagTime">00:00.00</span></div>
+    <div class="controls"><button class="btn primary" id="singleSagPlay" disabled>Reproducir</button><button class="btn" id="singleSagBack" disabled>− 1 cuadro</button><button class="btn" id="singleSagNext" disabled>+ 1 cuadro</button><select id="singleSagSpeed" disabled><option value="1">1×</option><option value=".75">0,75×</option><option value=".5" selected>0,5×</option><option value=".25">0,25×</option></select></div>
+    <div class="controls"><button class="btn primary" id="singleSagAnalyze" disabled>Analizar video completo</button><button class="btn dark" id="singleSagCapture" disabled>Registrar instante</button></div>
+    <div class="small-label" id="singleSagState" style="text-align:center;margin-top:8px">Sin video cargado</div>
+   </div>
+   <div class="single-video" id="single-front">
+    <div class="drop"><strong>Seleccionar video frontal</strong><p>Video del plano anterior.</p><input type="file" id="singleFrontFile" accept="video/*"></div>
+    <div class="video-wrap"><div class="placeholder" id="singleFrontPlaceholder">El video aparecerá aquí</div><video id="singleFrontVideo" playsinline preload="metadata" class="hidden"></video><canvas id="singleFrontCanvas"></canvas></div>
+    <div class="scrubber-wrap"><input type="range" class="scrubber" id="singleFrontScrub" min="0" max="1000" value="0" step="1" disabled><span class="small-label" id="singleFrontTime">00:00.00</span></div>
+    <div class="controls"><button class="btn primary" id="singleFrontPlay" disabled>Reproducir</button><button class="btn" id="singleFrontBack" disabled>− 1 cuadro</button><button class="btn" id="singleFrontNext" disabled>+ 1 cuadro</button><select id="singleFrontSpeed" disabled><option value="1">1×</option><option value=".75">0,75×</option><option value=".5" selected>0,5×</option><option value=".25">0,25×</option></select></div>
+    <div class="controls"><button class="btn primary" id="singleFrontAnalyze" disabled>Analizar video completo</button><button class="btn dark" id="singleFrontCapture" disabled>Registrar instante</button></div>
+    <div class="small-label" id="singleFrontState" style="text-align:center;margin-top:8px">Sin video cargado</div>
+   </div>
   </div>
  </section>
  <section class="panel" id="capture-live">
@@ -175,19 +198,25 @@ th{color:var(--muted);font-size:10px;text-transform:uppercase}
  </section>
  <div class="card" style="margin-top:18px"><h2>Datos de la evaluación</h2><div class="two" style="margin-top:12px"><div class="field"><label for="participant">Nombre o código del participante</label><input id="participant" placeholder="Ej. Participante 01"></div><div class="field"><label for="trial">Intento o evaluación</label><input id="trial" placeholder="Ej. Evaluación 1"></div></div><div class="field" style="margin-top:12px"><label for="notes">Observaciones</label><input id="notes" placeholder="Observaciones opcionales"></div></div>
  <section class="panel" id="results">
-  <div class="card"><div class="section-title"><h2>Alcance funcional · Plano sagital</h2><span>Vista lateral</span></div><div class="metrics" id="sagMetrics"><div class="empty">Carga y reproduce un video sagital para analizar el movimiento.</div></div><div class="section-title"><h2>Alcance funcional · Plano frontal</h2><span>Vista anterior</span></div><div class="metrics" id="frontMetrics"><div class="empty">Carga y reproduce un video frontal para analizar el movimiento.</div></div><div class="note warning">Los indicadores son estimaciones 2D basadas en puntos corporales detectados por MediaPipe. El desplazamiento se normaliza respecto a la altura corporal estimada en la imagen; no equivale a centímetros ni a una medición anatómica directa.</div></div>
+  <div class="card">
+   <div class="section-title"><h2>Alcance funcional · Plano sagital</h2><span>Vista lateral (distancia de alcance, flexión de tronco y control de estabilidad)</span></div>
+   <div class="metrics" id="sagMetrics"><div class="empty">Carga y analiza un video sagital para calcular los indicadores.</div></div>
+   <div class="section-title"><h2>Compensaciones posturales · Plano frontal</h2><span>Vista anterior (simetría de hombros, alineación lateral y estabilidad de apoyo)</span></div>
+   <div class="metrics" id="frontMetrics"><div class="empty">Carga y analiza un video frontal para calcular las compensaciones posturales.</div></div>
+   <div class="note warning">Los indicadores son estimaciones 2D reales calculadas directamente sobre los puntos anatómicos detectados por MediaPipe Pose en cada cuadro. Los desplazamientos se normalizan respecto a la distancia 2D hombro–tobillo medida en postura inicial; no equivalen a centímetros ni a una medición anatómica directa.</div>
+  </div>
   <div class="card" style="margin-top:18px"><h2>Referencias para interpretar los resultados</h2>
-   <div class="result-block"><h3>Distancia de alcance</h3><p class="sub">La herramienta compara el desplazamiento normalizado con las sesiones anteriores de la misma persona. Como referencia contextual, una revisión sistemática encontró promedios de 26,6 cm en adultos mayores que viven en la comunidad y 15,4 cm en adultos mayores no comunitarios. Estos valores no son mínimos universales y no se comparan directamente con el porcentaje 2D de esta herramienta.</p></div>
-   <div class="result-block"><h3>Inclinación del tronco</h3><p class="sub">Se informa el ángulo inicial, el ángulo en el máximo alcance y su diferencia en grados. No existe un único ángulo objetivo aplicable a todas las personas: se interpreta la estrategia utilizada y su evolución entre sesiones.</p></div>
-   <div class="result-block"><h3>Alineación de hombros</h3><p class="sub">Se informa la inclinación de la línea que une ambos hombros al inicio y al máximo alcance, junto con el cambio en grados. Se compara con el propio valor inicial y con sesiones previas.</p></div>
-   <div class="result-block"><h3>Desplazamiento de los pies</h3><p class="sub">Se expresa como porcentaje de la altura corporal detectada en la imagen. Un desplazamiento puede alertar de ajustes posturales, pero el video 2D no confirma por sí solo pérdida de contacto con el suelo.</p></div>
-   <div class="result-block"><h3>Control del movimiento</h3><p class="sub">Se muestra la variabilidad de la velocidad de la mano como indicador descriptivo. No es una escala clínica validada ni tiene un punto de corte universal.</p></div>
+   <div class="result-block"><h3>Distancia de alcance (solo plano sagital)</h3><p class="sub">El alcance anterior ocurre en el plano sagital, por lo que únicamente se mide desde la vista lateral como desplazamiento horizontal normalizado de la muñeca respecto a la longitud hombro–tobillo inicial. Como referencia contextual, la literatura reporta promedios de 26,6 cm en adultos mayores comunitarios y 15,4 cm en no comunitarios, valores que no se comparan directamente con el porcentaje 2D.</p></div>
+   <div class="result-block"><h3>Inclinación anterior del tronco (plano sagital)</h3><p class="sub">Se informa el ángulo del eje cadera–hombro respecto a la vertical al inicio, en el máximo alcance y su diferencia (Δ°), normalizado según la dirección de mirada para que la flexión anterior sea siempre positiva (+°). Permite diferenciar una estrategia de proyección escapular/braquial frente a una compensación por flexión de tronco.</p></div>
+   <div class="result-block"><h3>Alineación de hombros e inclinación lateral del tronco (plano frontal)</h3><p class="sub">En vista anterior se evalúan compensaciones posturales en el instante de máxima elevación/proyección del brazo activo: desnivel de la línea biacromial (hombros) en grados, inclinación lateral del tronco respecto a la vertical y desviación medio-lateral de la muñeca activa respecto a su posición inicial.</p></div>
+   <div class="result-block"><h3>Desplazamiento compensatorio del pie (estrategia de paso)</h3><p class="sub">Se calcula el desplazamiento máximo del tobillo/pie respecto a su anclaje inicial a lo largo de todo el intento (indicando el segundo exacto del pico). Un aumento abrupto refleja un paso compensatorio o ajuste de la base de sustentación al alcanzar el límite de estabilidad.</p></div>
+   <div class="result-block"><h3>Control del movimiento</h3><p class="sub">Se muestra la variabilidad de la velocidad horizontal de la muñeca en el plano sagital como indicador descriptivo de fluidez del alcance. No constituye una escala clínica validada ni posee punto de corte universal.</p></div>
    <div class="note warning">No se asignan categorías de normalidad ni riesgo a partir de umbrales universales. Las comparaciones entre sesiones son más útiles cuando se mantienen el mismo plano, distancia, altura y posición de cámara, protocolo y brazo evaluado.</div>
   </div>
  </section>
  <section class="panel" id="records">
   <div class="card"><div class="card-head"><div><h2>Registros guardados</h2><p class="sub">Evaluaciones almacenadas en este navegador.</p></div><div class="controls"><button class="btn" id="exportCsv">Exportar CSV</button><button class="btn" id="exportJson">Exportar JSON</button></div></div>
-   <div class="table-scroll"><table id="recordsTable"><thead><tr><th>Participante</th><th>Intento</th><th>Plano</th><th>Alcance (% altura)</th><th>Tronco (Δ°)</th><th>Hombros (Δ°)</th><th>Pies (% altura)</th><th>Fecha</th></tr></thead><tbody><tr><td colspan="8" class="empty">Todavía no hay registros.</td></tr></tbody></table></div>
+   <div class="table-scroll"><table id="recordsTable"><thead><tr><th>Participante</th><th>Intento</th><th>Plano</th><th>Alcance (% h–t)</th><th>Desv. muñeca (% h–t)</th><th>Tronco (Δ°)</th><th>Hombros (Δ°)</th><th>Pies (% h–t)</th><th>Fecha</th><th class="no-print"></th></tr></thead><tbody><tr><td colspan="10" class="empty">Todavía no hay registros.</td></tr></tbody></table></div>
    <div class="controls"><button class="btn" id="printReport">Imprimir / Guardar PDF</button><button class="btn" id="clearRecords">Borrar registros</button></div>
   </div>
   <div class="card" style="margin-top:18px"><h2>Importar evaluación</h2><p class="sub">Carga un archivo JSON exportado anteriormente.</p><div class="controls"><input type="file" id="importJson" accept=".json,application/json"><span class="small-label" id="importStatus"></span></div></div>
@@ -215,12 +244,12 @@ const state={
 };
 try{const saved=JSON.parse(localStorage.getItem(STORAGE_KEY)||'[]');if(Array.isArray(saved))state.records=saved}catch(e){}
 const cfg={
- sag:{video:$('sagVideo'),canvas:$('sagCanvas'),file:$('sagFile'),play:$('sagPlay'),speed:$('sagSpeed'),capture:$('sagCapture'),status:$('sagState'),time:$('sagTime'),placeholder:$('sagPlaceholder'),back:$('sagStepBack'),next:$('sagStep'),metrics:$('sagMetrics')},
- front:{video:$('frontVideo'),canvas:$('frontCanvas'),file:$('frontFile'),play:$('frontPlay'),speed:$('frontSpeed'),capture:$('frontCapture'),status:$('frontState'),time:$('frontTime'),placeholder:$('frontPlaceholder'),back:$('frontStepBack'),next:$('frontStep')}
+ sag:{video:$('sagVideo'),canvas:$('sagCanvas'),file:$('sagFile'),scrub:$('sagScrub'),play:$('sagPlay'),speed:$('sagSpeed'),analyze:$('sagAnalyze'),capture:$('sagCapture'),status:$('sagState'),time:$('sagTime'),placeholder:$('sagPlaceholder'),back:$('sagStepBack'),next:$('sagStep'),metrics:$('sagMetrics')},
+ front:{video:$('frontVideo'),canvas:$('frontCanvas'),file:$('frontFile'),scrub:$('frontScrub'),play:$('frontPlay'),speed:$('frontSpeed'),analyze:$('frontAnalyze'),capture:$('frontCapture'),status:$('frontState'),time:$('frontTime'),placeholder:$('frontPlaceholder'),back:$('frontStepBack'),next:$('frontStep')}
 };
 const singleCfg={
- sag:{video:$('singleSagVideo'),canvas:$('singleSagCanvas'),file:$('singleSagFile'),play:$('singleSagPlay'),speed:$('singleSagSpeed'),capture:$('singleSagCapture'),status:$('singleSagState'),time:$('singleSagTime'),placeholder:$('singleSagPlaceholder'),back:$('singleSagBack'),next:$('singleSagNext')},
- front:{video:$('singleFrontVideo'),canvas:$('singleFrontCanvas'),file:$('singleFrontFile'),play:$('singleFrontPlay'),speed:$('singleFrontSpeed'),capture:$('singleFrontCapture'),status:$('singleFrontState'),time:$('singleFrontTime'),placeholder:$('singleFrontPlaceholder'),back:$('singleFrontBack'),next:$('singleFrontNext')}
+ sag:{video:$('singleSagVideo'),canvas:$('singleSagCanvas'),file:$('singleSagFile'),scrub:$('singleSagScrub'),play:$('singleSagPlay'),speed:$('singleSagSpeed'),analyze:$('singleSagAnalyze'),capture:$('singleSagCapture'),status:$('singleSagState'),time:$('singleSagTime'),placeholder:$('singleSagPlaceholder'),back:$('singleSagBack'),next:$('singleSagNext')},
+ front:{video:$('singleFrontVideo'),canvas:$('singleFrontCanvas'),file:$('singleFrontFile'),scrub:$('singleFrontScrub'),play:$('singleFrontPlay'),speed:$('singleFrontSpeed'),analyze:$('singleFrontAnalyze'),capture:$('singleFrontCapture'),status:$('singleFrontState'),time:$('singleFrontTime'),placeholder:$('singleFrontPlaceholder'),back:$('singleFrontBack'),next:$('singleFrontNext')}
 };
 let currentMode='upload';
 function setEngine(message,ready=false){$('engineStatus').textContent=message;$('engineStatus').classList.toggle('ready',ready)}
@@ -279,32 +308,95 @@ function fmtTime(t){if(!Number.isFinite(t))return'00:00.00';return String(Math.f
 function visible(p,minVis=.35){return p&&Number.isFinite(p.x)&&Number.isFinite(p.y)&&(p.visibility===undefined||p.visibility>=minVis)}
 function midpoint(a,b){return{x:(a.x+b.x)/2,y:(a.y+b.y)/2}}
 function segmentVertical(a,b){return Math.atan2(b.x-a.x,a.y-b.y)*180/Math.PI}
+function footPoint(ankle,heel,toe,fallback){
+ if(visible(ankle,.2)){
+  if(visible(heel,.2)&&visible(toe,.2))return{x:(ankle.x+heel.x+toe.x)/3,y:(ankle.y+heel.y+toe.y)/3};
+  return{x:ankle.x,y:ankle.y};
+ }
+ return fallback;
+}
 function calcSag(l){
  const rightScore=(l[12]?.visibility||0)+(l[16]?.visibility||0)+(l[24]?.visibility||0)+(l[28]?.visibility||0);
  const leftScore=(l[11]?.visibility||0)+(l[15]?.visibility||0)+(l[23]?.visibility||0)+(l[27]?.visibility||0);
  const side=rightScore>=leftScore?'right':'left';
  const hip=l[side==='right'?24:23],ankle=l[side==='right'?28:27],shoulder=l[side==='right'?12:11],wrist=l[side==='right'?16:15];
+ const heel=l[side==='right'?30:29],toe=l[side==='right'?32:31];
  if(![hip,shoulder,wrist].every(p=>visible(p,.35)))return null;
- const ankPt=visible(ankle,.2)?ankle:{x:hip.x,y:Math.min(.98,hip.y+Math.max(.2,Math.hypot(shoulder.x-hip.x,shoulder.y-hip.y)*1.25))};
+ const fallbackAnk={x:hip.x,y:Math.min(.98,hip.y+Math.max(.2,Math.hypot(shoulder.x-hip.x,shoulder.y-hip.y)*1.25))};
+ const ankPt=visible(ankle,.2)?ankle:fallbackAnk;
+ const fPt=footPoint(ankle,heel,toe,fallbackAnk);
  const bodyHeight=Math.hypot(shoulder.x-ankPt.x,shoulder.y-ankPt.y);
  if(bodyHeight<.08)return null;
- return{trunkAngle:segmentVertical(hip,shoulder),wristX:wrist.x,wristY:wrist.y,ankleX:ankPt.x,ankleY:ankPt.y,bodyHeight,shoulderX:shoulder.x,shoulderY:shoulder.y};
+ return{rawTrunkAngle:segmentVertical(hip,shoulder),wristX:wrist.x,wristY:wrist.y,ankleX:fPt.x,ankleY:fPt.y,bodyHeight,shoulderX:shoulder.x,shoulderY:shoulder.y,hipX:hip.x,hipY:hip.y};
 }
 function calcFront(l){
  const lh=l[23],rh=l[24],ls=l[11],rs=l[12],lw=l[15],rw=l[16],la=l[27],ra=l[28];
  if(![ls,rs].every(p=>visible(p,.35)))return null;
  const sh=midpoint(ls,rs);
  const hip=(visible(lh,.35)&&visible(rh,.35))?midpoint(lh,rh):(visible(lh,.35)?lh:(visible(rh,.35)?rh:{x:sh.x,y:Math.min(.95,sh.y+.3)}));
- const wr=(visible(lw,.35)&&visible(rw,.35))?midpoint(lw,rw):(visible(lw,.35)?lw:(visible(rw,.35)?rw:sh));
- const ank=(visible(la,.25)&&visible(ra,.25))?midpoint(la,ra):(visible(la,.25)?la:(visible(ra,.25)?ra:{x:hip.x,y:Math.min(.98,hip.y+Math.max(.2,Math.hypot(sh.x-hip.x,sh.y-hip.y)*1.25))}));
+ const lVis=visible(lw,.35),rVis=visible(rw,.35);
+ if(!lVis&&!rVis)return null;
+ const fallbackAnk={x:hip.x,y:Math.min(.98,hip.y+Math.max(.2,Math.hypot(sh.x-hip.x,sh.y-hip.y)*1.25))};
+ const ank=(visible(la,.25)&&visible(ra,.25))?midpoint(la,ra):(visible(la,.25)?la:(visible(ra,.25)?ra:fallbackAnk));
+ const lFoot=footPoint(la,l[29],l[31],ank);
+ const rFoot=footPoint(ra,l[30],l[32],ank);
  const bodyHeight=Math.hypot(sh.x-ank.x,sh.y-ank.y);if(bodyHeight<.08)return null;
- return{shoulderTilt:Math.atan2(rs.y-ls.y,rs.x-ls.x)*180/Math.PI,trunkAngle:segmentVertical(hip,sh),wristX:wr.x,wristY:wr.y,ankleX:ank.x,ankleY:ank.y,bodyHeight,shoulderHeightDiff:Math.abs(ls.y-rs.y),shoulderX:sh.x,shoulderY:sh.y};
+ const shoulderTilt=Math.atan2(ls.y-rs.y,Math.max(.01,Math.abs(ls.x-rs.x)))*180/Math.PI;
+ const activeW=lVis&&rVis?(lw.y<=rw.y?lw:rw):(lVis?lw:rw);
+ return{
+  shoulderTilt,trunkAngle:segmentVertical(hip,sh),
+  wristX:activeW.x,wristY:activeW.y,
+  lwX:lVis?lw.x:null,lwY:lVis?lw.y:null,
+  rwX:rVis?rw.x:null,rwY:rVis?rw.y:null,
+  lsX:ls.x,lsY:ls.y,rsX:rs.x,rsY:rs.y,
+  ankleX:ank.x,ankleY:ank.y,lFootX:lFoot.x,lFootY:lFoot.y,rFootX:rFoot.x,rFootY:rFoot.y,
+  bodyHeight,shoulderHeightDiff:Math.abs(ls.y-rs.y),shoulderX:sh.x,shoulderY:sh.y
+ };
 }
-function draw(ctx,canvas,l,valid=true){
+function draw(ctx,canvas,l,valid=true,kind=null){
  ctx.clearRect(0,0,canvas.width,canvas.height);if(!l)return;
  const chains=[[11,12],[23,24],[11,23],[12,24],[11,13,15],[12,14,16],[23,25,27],[24,26,28]];
  const refJoints=[11,12,13,14,15,16,23,24,25,26,27,28];
  const baseDim=Math.min(canvas.width,canvas.height);
+ ctx.save();
+ ctx.setLineDash([5,5]);
+ ctx.lineWidth=Math.max(1.2,baseDim*.0032);
+ ctx.strokeStyle='rgba(255,255,255,0.42)';
+ if(kind==='sag'){
+  const rS=(l[12]?.visibility||0)+(l[24]?.visibility||0),lS=(l[11]?.visibility||0)+(l[23]?.visibility||0);
+  const hip=l[rS>=lS?24:23],sh=l[rS>=lS?12:11],ank=l[rS>=lS?28:27];
+  if(visible(hip,.35)&&visible(sh,.35)){
+   const hx=hip.x*canvas.width,hy=hip.y*canvas.height,sy=sh.y*canvas.height;
+   ctx.beginPath();ctx.moveTo(hx,hy);ctx.lineTo(hx,Math.max(8,sy-baseDim*.08));ctx.stroke();
+  }
+  const s0=state.samples.sag[0];
+  if(s0&&visible(ank,.2)){
+   ctx.setLineDash([]);
+   ctx.strokeStyle='rgba(255,209,102,0.85)';
+   ctx.beginPath();ctx.arc(s0.ankleX*canvas.width,s0.ankleY*canvas.height,Math.max(6,baseDim*.022),0,Math.PI*2);ctx.stroke();
+  }
+ }else if(kind==='front'){
+  const ls=l[11],rs=l[12],lh=l[23],rh=l[24];
+  if(visible(ls,.35)&&visible(rs,.35)){
+   const midY=((ls.y+rs.y)/2)*canvas.height;
+   const minX=Math.min(ls.x,rs.x)*canvas.width-baseDim*.08;
+   const maxX=Math.max(ls.x,rs.x)*canvas.width+baseDim*.08;
+   ctx.beginPath();ctx.moveTo(minX,midY);ctx.lineTo(maxX,midY);ctx.stroke();
+   if(visible(lh,.35)&&visible(rh,.35)){
+    const hx=((lh.x+rh.x)/2)*canvas.width,hy=((lh.y+rh.y)/2)*canvas.height;
+    ctx.beginPath();ctx.moveTo(hx,hy);ctx.lineTo(hx,Math.max(8,midY-baseDim*.06));ctx.stroke();
+   }
+  }
+  const s0=state.samples.front[0];
+  if(s0){
+   ctx.setLineDash([]);
+   ctx.strokeStyle='rgba(255,209,102,0.85)';
+   const rFoot=Math.max(6,baseDim*.02);
+   if(Number.isFinite(s0.lFootX)){ctx.beginPath();ctx.arc(s0.lFootX*canvas.width,s0.lFootY*canvas.height,rFoot,0,Math.PI*2);ctx.stroke();}
+   if(Number.isFinite(s0.rFootX)){ctx.beginPath();ctx.arc(s0.rFootX*canvas.width,s0.rFootY*canvas.height,rFoot,0,Math.PI*2);ctx.stroke();}
+  }
+ }
+ ctx.restore();
  ctx.lineCap='round';
  ctx.lineWidth=Math.max(2,baseDim*.0065);
  ctx.strokeStyle=valid?'#75c9bd':'#f4b961';
@@ -381,7 +473,7 @@ async function drawLiveSkeletonOn(video,canvas,plane){
  const res=await sendToPose(liveWorkCanvas);
  const l=res?.poseLandmarks||null;
  const m=l?(plane==='sag'?calcSag(l):calcFront(l)):null;
- draw(canvas.getContext('2d'),canvas,l,!!m);
+ draw(canvas.getContext('2d'),canvas,l,!!m,plane);
  return performance.now()-t0;
 }
 async function ensureLiveOverlayLoop(){
@@ -443,7 +535,7 @@ async function processFrame(kind,video){
     recordSample(kind,video.currentTime,m);
    }
    [cfg[kind],singleCfg[kind]].forEach(c=>{
-    if(c.video.src&&landmarks)draw(c.canvas.getContext('2d'),c.canvas,landmarks,!!m);
+    if(c.video.src&&landmarks)draw(c.canvas.getContext('2d'),c.canvas,landmarks,!!m,kind);
     else if(c.video.src)c.canvas.getContext('2d').clearRect(0,0,c.canvas.width,c.canvas.height);
    });
    updateAllCaptures(kind,m);
@@ -503,6 +595,31 @@ async function setVideoPlayback(c,kind,shouldPlay){
   c.play.textContent='Reproducir';
  }
 }
+async function analyzeFullVideoFile(c,kind){
+ const file=c.file.files?.[0];
+ if(!file||!state.poseReady){alert('Carga un video válido y espera a que el detector esté listo.');return}
+ await setVideoPlayback(c,kind,false);
+ c.analyze.disabled=true;
+ const origLabel=c.analyze.textContent;
+ try{
+  const samples=await extractSamplesFromBlob(kind,file,c.video.duration||5,pct=>{
+   c.analyze.textContent=`Analizando ${pct}%`;
+   c.status.textContent=`Analizando video completo… ${pct}%`;
+  });
+  state.samples[kind]=samples;
+  const a=analyzeMovement(kind,{autoSave:true});
+  if(a){
+   c.status.textContent=`Análisis completado (${samples.length} cuadros procesados)`;
+   showTab('results');
+  }else{
+   c.status.textContent='No se detectó cuerpo completo en el video';
+  }
+ }finally{
+  c.analyze.textContent=origLabel;
+  c.analyze.disabled=false;
+  processFrame(kind,c.video);
+ }
+}
 function setVideoSource(c,kind){
  const video=c.video;
  const ps=getPlayerState(video);
@@ -518,7 +635,8 @@ function setVideoSource(c,kind){
    if(!Number.isFinite(video.duration)||video.duration<=0){alert('No se pudo leer la duración del video.');return}
    video.pause();video.currentTime=0;video.playbackRate=Number(c.speed.value);
    c.play.textContent='Reproducir';
-   c.play.disabled=false;c.speed.disabled=false;c.capture.disabled=true;c.back.disabled=false;c.next.disabled=false;
+   c.play.disabled=false;c.speed.disabled=false;c.analyze.disabled=false;c.capture.disabled=true;c.back.disabled=false;c.next.disabled=false;
+   if(c.scrub){c.scrub.disabled=false;c.scrub.value=0;}
    c.canvas.width=video.videoWidth;c.canvas.height=video.videoHeight;c.status.textContent=file.name;state.activeVideo[kind]=video;
    processFrame(kind,video);
   };
@@ -527,6 +645,14 @@ function setVideoSource(c,kind){
  c.play.addEventListener('click',()=>{
   setVideoPlayback(c,kind,!ps.wantPlay);
  });
+ if(c.scrub){
+  c.scrub.addEventListener('input',()=>{
+   if(!Number.isFinite(video.duration)||video.duration<=0)return;
+   setVideoPlayback(c,kind,false);
+   video.currentTime=(Number(c.scrub.value)/1000)*video.duration;
+  });
+ }
+ c.analyze.addEventListener('click',()=>analyzeFullVideoFile(c,kind));
  video.addEventListener('play',()=>{
   ps.wantPlay=true;
   c.play.textContent='Pausar';
@@ -546,7 +672,12 @@ function setVideoSource(c,kind){
   processFrame(kind,video);
   setTimeout(()=>analyzeMovement(kind,{autoSave:true}),250);
  });
- video.addEventListener('timeupdate',()=>c.time.textContent=fmtTime(video.currentTime));
+ video.addEventListener('timeupdate',()=>{
+  c.time.textContent=fmtTime(video.currentTime);
+  if(c.scrub&&Number.isFinite(video.duration)&&video.duration>0){
+   c.scrub.value=Math.round((video.currentTime/video.duration)*1000);
+  }
+ });
  video.addEventListener('seeked',()=>processFrame(kind,video));
  c.speed.addEventListener('change',()=>video.playbackRate=Number(c.speed.value));
  c.back.addEventListener('click',()=>{setVideoPlayback(c,kind,false);video.currentTime=Math.max(0,video.currentTime-1/(Number(video.dataset.fps)||30))});
@@ -576,14 +707,33 @@ async function capture(kind,video){
  persistRecords();
  renderRecords();
  if(a){
-  const extra=kind==='front'&&Number.isFinite(a.shoulderChange)?` · Hombros Δ ${a.shoulderChange>=0?'+':''}${a.shoulderChange.toFixed(1)}°`:` · Tronco Δ ${a.trunkChange>=0?'+':''}${a.trunkChange.toFixed(1)}°`;
-  c.status.textContent=`Captura ${fmtTime(entry.seconds)} · Alcance ${a.reachPct.toFixed(1)}%${extra}`;
+  const extra=kind==='front'
+   ?` · Hombros Δ ${a.shoulderChange>=0?'+':''}${a.shoulderChange.toFixed(1)}° · Tronco lat. Δ ${a.trunkChange>=0?'+':''}${a.trunkChange.toFixed(1)}°`
+   :` · Alcance ${a.reachPct.toFixed(1)}% · Tronco Δ ${a.trunkChange>=0?'+':''}${a.trunkChange.toFixed(1)}°`;
+  c.status.textContent=`Captura ${fmtTime(entry.seconds)}${extra}`;
  }else{
   c.status.textContent='Captura guardada · '+fmtTime(entry.seconds);
  }
  showTab('results');
 }
 function median(values){if(!values.length)return 0;const a=[...values].sort((x,y)=>x-y),m=Math.floor(a.length/2);return a.length%2?a[m]:(a[m-1]+a[m])/2}
+function selectActiveFrontalArm(samples){
+ const lSamples=samples.filter(p=>Number.isFinite(p.lwY));
+ const rSamples=samples.filter(p=>Number.isFinite(p.rwY));
+ if(lSamples.length&&rSamples.length){
+  const lMinY=Math.min(...lSamples.map(p=>p.lwY));
+  const rMinY=Math.min(...rSamples.map(p=>p.rwY));
+  return lMinY<=rMinY?'left':'right';
+ }
+ return rSamples.length&&!lSamples.length?'right':'left';
+}
+function getFrontWrist(p,armSide){
+ if(armSide==='left'&&Number.isFinite(p.lwX))return{x:p.lwX,y:p.lwY};
+ if(armSide==='right'&&Number.isFinite(p.rwX))return{x:p.rwX,y:p.rwY};
+ if(Number.isFinite(p.lwX))return{x:p.lwX,y:p.lwY};
+ if(Number.isFinite(p.rwX))return{x:p.rwX,y:p.rwY};
+ return{x:p.wristX,y:p.wristY};
+}
 function analyzeMovement(kind,opts={}){
  const{autoSave=true,fallbackCurrent=null,atTime=null}=opts;
  let s=[...state.samples[kind]];
@@ -596,26 +746,78 @@ function analyzeMovement(kind,opts={}){
  }
  const initial=s.filter(p=>p.time<=s[0].time+.45);
  const baseSet=initial.length?initial:[s[0]];
+ const armSide=kind==='front'?selectActiveFrontalArm(s):null;
+
  const start={
   ...s[0],
-  wristX:median(baseSet.map(p=>p.wristX)),
-  wristY:median(baseSet.map(p=>p.wristY)),
-  trunkAngle:median(baseSet.map(p=>p.trunkAngle)),
+  wristX:kind==='front'?median(baseSet.map(p=>getFrontWrist(p,armSide).x)):median(baseSet.map(p=>p.wristX)),
+  wristY:kind==='front'?median(baseSet.map(p=>getFrontWrist(p,armSide).y)):median(baseSet.map(p=>p.wristY)),
+  rawTrunkAngle:median(baseSet.map(p=>p.rawTrunkAngle??p.trunkAngle??0)),
+  trunkAngle:median(baseSet.map(p=>p.trunkAngle??0)),
   shoulderTilt:median(baseSet.map(p=>p.shoulderTilt||0)),
   ankleX:median(baseSet.map(p=>p.ankleX)),ankleY:median(baseSet.map(p=>p.ankleY)),
+  lFootX:median(baseSet.map(p=>p.lFootX??p.ankleX)),lFootY:median(baseSet.map(p=>p.lFootY??p.ankleY)),
+  rFootX:median(baseSet.map(p=>p.rFootX??p.ankleX)),rFootY:median(baseSet.map(p=>p.rFootY??p.ankleY)),
   bodyHeight:median(baseSet.map(p=>p.bodyHeight))
  };
- const maxReach=s.reduce((best,p)=>Math.abs(p.wristX-start.wristX)>=Math.abs(best.wristX-start.wristX)?p:best,s[0]);
+ const hNorm=Math.max(.01,start.bodyHeight);
+
+ let maxReach=s[0];
+ if(kind==='sag'){
+  maxReach=s.reduce((best,p)=>Math.abs(p.wristX-start.wristX)>=Math.abs(best.wristX-start.wristX)?p:best,s[0]);
+ }else{
+  const scored=s.map(p=>{
+   const w=getFrontWrist(p,armSide);
+   const shX=armSide==='left'?(p.lsX??p.shoulderX):(p.rsX??p.shoulderX);
+   const shY=armSide==='left'?(p.lsY??p.shoulderY):(p.rsY??p.shoulderY);
+   const elev=p.shoulderY-w.y;
+   const armLen=Math.hypot(w.x-shX,w.y-shY);
+   return{p,elev,armLen};
+  });
+  const elevs=scored.map(x=>x.elev);
+  const elevGain=Math.max(...elevs)-Math.min(...elevs);
+  if(elevGain>.08*hNorm){
+   const thresh=Math.max(...elevs)-.15*elevGain;
+   const candidates=scored.filter(x=>x.elev>=thresh);
+   maxReach=candidates.reduce((best,cur)=>cur.armLen<=best.armLen?cur:best,candidates[0]).p;
+  }else{
+   maxReach=scored.reduce((best,cur)=>cur.armLen<=best.armLen?cur:best,scored[0]).p;
+  }
+ }
  const refEnd=(fallbackCurrent&&s.length===1)?{time:Number.isFinite(atTime)?atTime:s[0].time,...fallbackCurrent}:maxReach;
  const duration=Math.max(0,refEnd.time-start.time);
- const reachPct=Math.abs(refEnd.wristX-start.wristX)/Math.max(.01,start.bodyHeight)*100;
- const trunkEnd=refEnd.trunkAngle??0,trunkStart=start.trunkAngle??0;
+
+ const reachPct=kind==='sag'?Math.abs(refEnd.wristX-start.wristX)/hNorm*100:null;
+ const endFrontW=kind==='front'?getFrontWrist(refEnd,armSide):null;
+ const lateralDriftPct=kind==='front'?Math.abs(endFrontW.x-start.wristX)/hNorm*100:null;
+
+ let trunkStart=0,trunkEnd=0;
+ if(kind==='sag'){
+  const facingDir=((refEnd.wristX-refEnd.shoulderX)>=0)?1:-1;
+  trunkStart=(start.rawTrunkAngle??start.trunkAngle??0)*facingDir;
+  trunkEnd=(refEnd.rawTrunkAngle??refEnd.trunkAngle??0)*facingDir;
+ }else{
+  trunkStart=start.trunkAngle??0;
+  trunkEnd=refEnd.trunkAngle??0;
+ }
  const trunkChange=trunkEnd-trunkStart;
- const footPct=Math.hypot(refEnd.ankleX-start.ankleX,refEnd.ankleY-start.ankleY)/Math.max(.01,start.bodyHeight)*100;
+
+ let footPct=0,footPeakTime=start.time;
+ s.forEach(p=>{
+  const d=kind==='front'
+   ?Math.max(
+     Math.hypot((p.lFootX??p.ankleX)-start.lFootX,(p.lFootY??p.ankleY)-start.lFootY),
+     Math.hypot((p.rFootX??p.ankleX)-start.rFootX,(p.rFootY??p.ankleY)-start.rFootY)
+    )/hNorm*100
+   :Math.hypot(p.ankleX-start.ankleX,p.ankleY-start.ankleY)/hNorm*100;
+  if(d>=footPct){footPct=d;footPeakTime=p.time;}
+ });
+
  const shoulderStart=kind==='front'?start.shoulderTilt:null,shoulderEnd=kind==='front'?(refEnd.shoulderTilt??0):null;
  const shoulderChange=kind==='front'?shoulderEnd-shoulderStart:null;
- const abrupt=trajectoryAbruptness(s);
- const a={duration,reachPct,trunkStart,trunkEnd,trunkChange,footPct,shoulderStart,shoulderEnd,shoulderChange,abrupt,sampleCount:s.length,initialTime:start.time,maxTime:refEnd.time};
+ const abrupt=kind==='sag'?trajectoryAbruptness(s):null;
+
+ const a={duration,reachPct,lateralDriftPct,trunkStart,trunkEnd,trunkChange,footPct,footPeakTime,shoulderStart,shoulderEnd,shoulderChange,abrupt,sampleCount:s.length,initialTime:start.time,maxTime:refEnd.time};
  state.analysis[kind]=a;
  renderAnalysis(kind,a);
  if(autoSave)saveAnalysisRecord(kind,a);
@@ -640,17 +842,23 @@ function metric(title,value,unit,detail,comparison=''){
 }
 function renderAnalysis(kind,a){
  const el=kind==='sag'?$('sagMetrics'):$('frontMetrics'),prev=previousAnalysis(kind)?.analysis;
- let html=metric('Alcance normalizado',a.reachPct.toFixed(1),'% altura corporal','Desplazamiento horizontal de la muñeca / altura corporal detectada',deltaText(a.reachPct,prev?.reachPct,'%'));
- html+=metric('Tiempo hasta el máximo',a.duration.toFixed(2),'s','Tiempo desde el inicio del movimiento detectado hasta el máximo alcance',deltaText(a.duration,prev?.duration,'s'));
- html+=metric('Inclinación inicial del tronco',a.trunkStart.toFixed(1),'°','Ángulo del segmento hombro–cadera respecto a la vertical');
- html+=metric('Inclinación en máximo alcance',a.trunkEnd.toFixed(1),'°',`Cambio durante el movimiento: ${a.trunkChange>=0?'+':''}${a.trunkChange.toFixed(1)}°`,prev?`Cambio de tronco en sesión anterior: ${prev.trunkChange>=0?'+':''}${prev.trunkChange.toFixed(1)}°`:'Se compara inicio y máximo alcance de esta sesión.');
- html+=metric('Desplazamiento de pies',a.footPct.toFixed(2),'% altura corporal','Movimiento estimado de tobillo respecto a la posición inicial',deltaText(a.footPct,prev?.footPct,'%'));
- if(kind==='front'){
-  html+=metric('Alineación inicial de hombros',a.shoulderStart.toFixed(1),'°','Inclinación de la línea entre ambos hombros respecto a la horizontal');
-  html+=metric('Alineación en máximo alcance',a.shoulderEnd.toFixed(1),'°',`Cambio: ${a.shoulderChange>=0?'+':''}${a.shoulderChange.toFixed(1)}°`,prev&&Number.isFinite(prev.shoulderChange)?`Cambio anterior: ${prev.shoulderChange>=0?'+':''}${prev.shoulderChange.toFixed(1)}°`:'Comparación entre postura inicial y final.');
+ let html='';
+ if(kind==='sag'){
+  html+=metric('Alcance funcional normalizado',a.reachPct.toFixed(1),'% altura hombro–tobillo','Desplazamiento horizontal máximo de la muñeca / altura hombro–tobillo inicial',deltaText(a.reachPct,prev?.reachPct,'%'));
+  html+=metric('Tiempo hasta el alcance máximo',a.duration.toFixed(2),'s','Tiempo desde el inicio del movimiento hasta la máxima proyección anterior',deltaText(a.duration,prev?.duration,'s'));
+  html+=metric('Inclinación inicial del tronco',a.trunkStart.toFixed(1),'°','Ángulo del eje cadera–hombro respecto a la vertical al inicio (+° flexión anterior)');
+  html+=metric('Inclinación en máximo alcance',a.trunkEnd.toFixed(1),'°',`Flexión anterior de tronco durante el alcance: ${a.trunkChange>=0?'+':''}${a.trunkChange.toFixed(1)}°`,prev?`Cambio de tronco en sesión anterior: ${prev.trunkChange>=0?'+':''}${prev.trunkChange.toFixed(1)}°`:'Comparación entre postura inicial y alcance máximo.');
+  html+=metric('Desplazamiento compensatorio del pie',a.footPct.toFixed(2),'% altura hombro–tobillo',`Desplazamiento máximo del tobillo/pie respecto al anclaje inicial (pico en ${fmtTime(a.footPeakTime)})`,deltaText(a.footPct,prev?.footPct,'%'));
+  html+=metric('Variabilidad de velocidad',a.abrupt===null?'—':a.abrupt.toFixed(4),'','Desviación estándar de la velocidad horizontal de la muñeca; fluidez del movimiento');
+ }else{
+  html+=metric('Alineación inicial de hombros',a.shoulderStart.toFixed(1),'°','Inclinación de la línea biacromial respecto a la horizontal (0° = nivelados)');
+  html+=metric('Alineación en máximo alcance',a.shoulderEnd.toFixed(1),'°',`Desnivel compensatorio durante el alcance: ${a.shoulderChange>=0?'+':''}${a.shoulderChange.toFixed(1)}°`,prev&&Number.isFinite(prev.shoulderChange)?`Cambio de hombros en sesión anterior: ${prev.shoulderChange>=0?'+':''}${prev.shoulderChange.toFixed(1)}°`:'Comparación entre postura inicial y máximo alcance.');
+  html+=metric('Inclinación lateral inicial del tronco',a.trunkStart.toFixed(1),'°','Desviación lateral del eje cadera–hombros respecto a la vertical al inicio');
+  html+=metric('Inclinación lateral en máximo alcance',a.trunkEnd.toFixed(1),'°',`Compensación lateral del tronco: ${a.trunkChange>=0?'+':''}${a.trunkChange.toFixed(1)}°`,prev?`Cambio lateral en sesión anterior: ${prev.trunkChange>=0?'+':''}${prev.trunkChange.toFixed(1)}°`:'Evalúa flexión lateral compensatoria.');
+  html+=metric('Desviación medio-lateral de la muñeca',a.lateralDriftPct.toFixed(1),'% altura hombro–tobillo','Desplazamiento lateral de la muñeca activa respecto a la trayectoria anterior recta',deltaText(a.lateralDriftPct,prev?.lateralDriftPct,'%'));
+  html+=metric('Desplazamiento compensatorio de pies',a.footPct.toFixed(2),'% altura hombro–tobillo',`Desplazamiento máximo de cualquiera de los pies respecto a su base inicial (pico en ${fmtTime(a.footPeakTime)})`,deltaText(a.footPct,prev?.footPct,'%'));
  }
- html+=metric('Variabilidad de velocidad',a.abrupt===null?'—':a.abrupt.toFixed(4),'','Variación de velocidad horizontal de la muñeca; indicador descriptivo');
- html+=`<div class="note">${a.sampleCount} muestras analizadas. Los cambios entre sesiones se calculan usando el último registro de la misma persona y el mismo plano. Para comparar, mantén cámara, distancia, posición, brazo y protocolo equivalentes.</div>`;
+ html+=`<div class="note">${a.sampleCount} cuadros reales analizados. Los cambios entre sesiones se calculan usando el último registro de la misma persona y el mismo plano. Para comparar, mantén cámara, distancia, posición, brazo y protocolo equivalentes.</div>`;
  el.innerHTML=html;
 }
 function saveAnalysisRecord(kind,a){
@@ -661,20 +869,31 @@ function saveAnalysisRecord(kind,a){
  persistRecords();renderRecords();
 }
 function persistRecords(){try{localStorage.setItem(STORAGE_KEY,JSON.stringify(state.records))}catch(e){console.warn('No se pudieron guardar los registros localmente',e)}}
+function deleteRecord(idx){
+ state.records.splice(idx,1);
+ persistRecords();
+ renderRecords();
+}
 function renderRecords(){
  const body=$('recordsTable').querySelector('tbody');
- if(!state.records.length){body.innerHTML='<tr><td colspan="8" class="empty">Todavía no hay registros.</td></tr>';return}
- body.innerHTML=state.records.map(r=>{const a=r.analysis||{};return `<tr><td>${esc(r.name)}</td><td>${esc(r.trial||'—')}</td><td>${esc(r.plane)}</td><td>${Number.isFinite(a.reachPct)?a.reachPct.toFixed(1):'—'}</td><td>${Number.isFinite(a.trunkChange)?a.trunkChange.toFixed(1):'—'}</td><td>${Number.isFinite(a.shoulderChange)?a.shoulderChange.toFixed(1):'—'}</td><td>${Number.isFinite(a.footPct)?a.footPct.toFixed(2):'—'}</td><td>${new Date(r.createdAt).toLocaleString('es-CL')}</td></tr>`}).join('');
+ if(!state.records.length){body.innerHTML='<tr><td colspan="10" class="empty">Todavía no hay registros.</td></tr>';return}
+ body.innerHTML=state.records.map((r,idx)=>{
+  const a=r.analysis||{};
+  const reachStr=(r.plane==='Sagital'&&Number.isFinite(a.reachPct))?a.reachPct.toFixed(1):'—';
+  const driftStr=(r.plane==='Frontal'&&Number.isFinite(a.lateralDriftPct))?a.lateralDriftPct.toFixed(1):'—';
+  return `<tr><td>${esc(r.name)}</td><td>${esc(r.trial||'—')}</td><td>${esc(r.plane)}</td><td>${reachStr}</td><td>${driftStr}</td><td>${Number.isFinite(a.trunkChange)?a.trunkChange.toFixed(1):'—'}</td><td>${Number.isFinite(a.shoulderChange)?a.shoulderChange.toFixed(1):'—'}</td><td>${Number.isFinite(a.footPct)?a.footPct.toFixed(2):'—'}</td><td>${new Date(r.createdAt).toLocaleString('es-CL')}</td><td class="no-print"><button class="btn del" data-del="${idx}" title="Eliminar registro">✕</button></td></tr>`;
+ }).join('');
+ body.querySelectorAll('[data-del]').forEach(btn=>btn.addEventListener('click',()=>deleteRecord(Number(btn.dataset.del))));
 }
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function download(name,content,type){const blob=new Blob([content],{type}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 function exportCSV(){
  if(!state.records.length){alert('No hay registros para exportar.');return}
- const headers=['Participante','Intento','Plano','Alcance normalizado (% altura corporal)','Tiempo hasta maximo (s)','Tronco inicial (grados)','Tronco final (grados)','Cambio tronco (grados)','Hombros inicial (grados)','Hombros final (grados)','Cambio hombros (grados)','Movimiento pies (% altura corporal)','Variabilidad velocidad','Fecha'];
- const rows=state.records.map(r=>{const a=r.analysis||{};return[r.name,r.trial,r.plane,a.reachPct??'',a.duration??'',a.trunkStart??'',a.trunkEnd??'',a.trunkChange??'',a.shoulderStart??'',a.shoulderEnd??'',a.shoulderChange??'',a.footPct??'',a.abrupt??'',r.createdAt]});
+ const headers=['Participante','Intento','Plano','Alcance sagital (% altura hombro-tobillo)','Desviacion medio-lateral muneca (% altura hombro-tobillo)','Tiempo hasta maximo (s)','Tronco inicial (grados)','Tronco final (grados)','Cambio tronco (grados)','Hombros inicial (grados)','Hombros final (grados)','Cambio hombros (grados)','Desplazamiento compensatorio pies (% altura hombro-tobillo)','Variabilidad velocidad','Fecha'];
+ const rows=state.records.map(r=>{const a=r.analysis||{};const sagReach=(r.plane==='Sagital'&&Number.isFinite(a.reachPct))?a.reachPct:'';return[r.name,r.trial,r.plane,sagReach,a.lateralDriftPct??'',a.duration??'',a.trunkStart??'',a.trunkEnd??'',a.trunkChange??'',a.shoulderStart??'',a.shoulderEnd??'',a.shoulderChange??'',a.footPct??'',a.abrupt??'',r.createdAt]});
  const csv=[headers,...rows].map(row=>row.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(';')).join('\n');download('biokinetic_lab_alcance_funcional.csv','\ufeff'+csv,'text/csv;charset=utf-8');
 }
-function exportJSON(){if(!state.records.length){alert('No hay registros para exportar.');return}download('biokinetic_lab_alcance_funcional.json',JSON.stringify({application:'BioKinetic Lab',assessment:'Functional Reach Test',method:'MediaPipe Pose · estimaciones geométricas 2D normalizadas por altura corporal',records:state.records},null,2),'application/json')}
+function exportJSON(){if(!state.records.length){alert('No hay registros para exportar.');return}download('biokinetic_lab_alcance_funcional.json',JSON.stringify({application:'BioKinetic Lab',assessment:'Functional Reach Test',method:'MediaPipe Pose · estimaciones geométricas 2D normalizadas por altura hombro-tobillo',records:state.records},null,2),'application/json')}
 $('exportCsv').addEventListener('click',exportCSV);$('exportJson').addEventListener('click',exportJSON);$('printReport').addEventListener('click',()=>window.print());
 $('clearRecords').addEventListener('click',()=>{if(confirm('¿Borrar todos los registros guardados en este navegador?')){state.records=[];persistRecords();renderRecords()}});
 $('importJson').addEventListener('change',async e=>{const f=e.target.files?.[0];if(!f)return;try{const d=JSON.parse(await f.text());if(!Array.isArray(d.records))throw new Error();state.records=d.records;persistRecords();renderRecords();$('importStatus').textContent=d.records.length+' registros cargados'}catch(err){$('importStatus').textContent='Archivo JSON no válido'}});
@@ -880,7 +1099,7 @@ function seekOnce(video,t){
   video.currentTime=target;
  });
 }
-async function extractSamplesFromBlob(kind,blob,fallbackDuration){
+async function extractSamplesFromBlob(kind,blob,fallbackDuration,onProgress=null){
  const v=document.createElement('video');
  v.muted=true;v.playsInline=true;v.preload='auto';
  const url=URL.createObjectURL(blob);
@@ -899,7 +1118,9 @@ async function extractSamplesFromBlob(kind,blob,fallbackDuration){
   for(let i=0;i<=steps;i++){
    const t=(dur*i)/steps;
    await seekOnce(v,t);
-   $('recordingStatus').textContent=`Analizando plano ${kind==='sag'?'sagital':'frontal'}… ${Math.round((i/steps)*100)} %`;
+   const pct=Math.round((i/steps)*100);
+   if(onProgress)onProgress(pct);
+   else $('recordingStatus').textContent=`Analizando plano ${kind==='sag'?'sagital':'frontal'}… ${pct} %`;
    const res=await sendToPose(v);
    const l=res?.poseLandmarks;
    if(l){
