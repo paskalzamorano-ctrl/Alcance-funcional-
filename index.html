@@ -237,9 +237,9 @@ const state={
  players:{},
  peer:null,connection:null,mediaCall:null,role:null,remotePlane:null,clockOffset:0,
  recorder:null,recordedChunks:[],remoteRecorder:null,remoteChunks:[],
- remoteSnapshots:[],snapshotTimer:null,
+ localSnapshots:[],remoteSnapshots:[],snapshotTimer:null,
  samples:{sag:[],front:[]},activeVideo:{sag:null,front:null},analysis:{sag:null,front:null},
- liveRecording:false,analyzingLive:false,liveOverlayRunning:false,liveStartMs:0,timers:{start:null}
+ liveRecording:false,analyzingLive:false,liveOverlayRunning:false,liveStartMs:0,timers:{start:null,countdown:null}
 };
 try{const saved=JSON.parse(localStorage.getItem(STORAGE_KEY)||'[]');if(Array.isArray(saved))state.records=saved}catch(e){}
 const cfg={
@@ -440,7 +440,6 @@ async function initPose(){
   pose.onResults(results=>{if(state.poseHandler)state.poseHandler(results)});
   state.pose=pose;state.poseReady=true;
   setEngine('Detector listo',true);
-  // Si ya había un video cargado antes de que terminara de cargar MediaPipe, procesarlo ahora
   [cfg.sag,cfg.front,singleCfg.sag,singleCfg.front].forEach(c=>{
    if(c.video.src&&c.video.readyState>=2){
     const kind=(c===cfg.sag||c===singleCfg.sag)?'sag':'front';
@@ -466,10 +465,14 @@ function sendToPose(imageSource){
  state.poseQueue=task.catch(()=>{});
  return task;
 }
-async function drawLiveSkeletonOn(video,canvas,plane){
- if(!state.poseReady||!video||video.readyState<2||!video.videoWidth||!video.videoHeight)return 0;
+function updateLiveRecordingCounter(){
+ if(!state.liveRecording||state.role!=='host')return;
+ $('recordingStatus').textContent=`Grabando ambos planos en vivo… Sagital: ${state.samples.sag.length} pts · Frontal: ${state.samples.front.length} pts`;
+}
+async function drawLiveSkeletonOn(video,canvas,plane,storeSamples=false){
+ if(!state.poseReady||!video||video.readyState<2||!video.videoWidth||!video.videoHeight)return{elapsed:0,sample:null};
  const t0=performance.now();
- const maxSide=256;
+ const maxSide=384;
  const scale=Math.min(1,maxSide/Math.max(video.videoWidth,video.videoHeight));
  const w=Math.max(2,Math.round(video.videoWidth*scale));
  const h=Math.max(2,Math.round(video.videoHeight*scale));
@@ -480,7 +483,16 @@ async function drawLiveSkeletonOn(video,canvas,plane){
  const l=res?.poseLandmarks||null;
  const m=l?(plane==='sag'?calcSag(l):calcFront(l)):null;
  draw(canvas.getContext('2d'),canvas,l,!!m,plane);
- return performance.now()-t0;
+ let sample=null;
+ if(m){
+  const tSec=Math.max(0,(performance.now()-state.liveStartMs)/1000);
+  sample={time:tSec,...m};
+  if(storeSamples&&state.liveRecording){
+   recordSample(plane,tSec,m);
+   updateLiveRecordingCounter();
+  }
+ }
+ return{elapsed:performance.now()-t0,sample};
 }
 async function ensureLiveOverlayLoop(){
  if(state.liveOverlayRunning)return;
@@ -490,20 +502,31 @@ async function ensureLiveOverlayLoop(){
    const onLiveTab=currentMode==='live'&&$('capture-live').classList.contains('active');
    const hasAnyStream=!!(state.streams.local||state.streams.remote);
    if(!onLiveTab||!hasAnyStream)break;
-   if(!state.poseReady||state.analyzingLive){await sleep(300);continue}
-   if(state.role==='joiner'&&state.liveRecording){await sleep(350);continue}
+   if(!state.poseReady||state.analyzingLive){await sleep(200);continue}
 
+   ensureLiveVideosPlaying();
    let elapsed=0;
-   if(state.streams.local){
-    elapsed+=await drawLiveSkeletonOn($('livePreview'),$('liveLocalCanvas'),$('cameraPlane').value);
+   const localPlane=$('cameraPlane').value;
+
+   if(state.role==='joiner'){
+    const out=await drawLiveSkeletonOn($('livePreview'),$('liveLocalCanvas'),localPlane,false);
+    elapsed+=out.elapsed;
+    if(state.liveRecording&&out.sample&&state.connection?.open){
+     try{state.connection.send({type:'LIVE_SAMPLE',plane:localPlane,sample:out.sample})}catch(e){}
+    }
+   }else{
+    if(state.streams.local){
+     const outLocal=await drawLiveSkeletonOn($('livePreview'),$('liveLocalCanvas'),localPlane,state.liveRecording&&state.role==='host');
+     elapsed+=outLocal.elapsed;
+    }
+    if(state.role==='host'&&state.streams.remote&&!state.analyzingLive){
+     const remotePlane=(state.remotePlane&&state.remotePlane!==localPlane)?state.remotePlane:(localPlane==='sag'?'front':'sag');
+     const outRemote=await drawLiveSkeletonOn($('remotePreview'),$('liveRemoteCanvas'),remotePlane,state.liveRecording);
+     elapsed+=outRemote.elapsed;
+    }
    }
-   if(state.role==='host'&&state.streams.remote&&!state.analyzingLive){
-    const localPlane=$('cameraPlane').value;
-    const remotePlane=(state.remotePlane&&state.remotePlane!==localPlane)?state.remotePlane:(localPlane==='sag'?'front':'sag');
-    elapsed+=await drawLiveSkeletonOn($('remotePreview'),$('liveRemoteCanvas'),remotePlane);
-   }
-   const minPause=state.liveRecording?260:160;
-   await sleep(Math.max(minPause,Math.round(elapsed*2.5)));
+   const minPause=state.liveRecording?70:150;
+   await sleep(Math.max(minPause,Math.round(elapsed*1.2)));
   }
  }finally{
   state.liveOverlayRunning=false;
@@ -662,7 +685,6 @@ function setVideoSource(c,kind){
  c.capture.addEventListener('click',()=>capture(kind,video));
 }
 async function ensureIntervalSampled(kind,video,endTime,c){
- // Garantiza muestras reales desde el comienzo del video (t = 0) hasta endTime
  const existing=state.samples[kind].filter(p=>p.time>=0&&p.time<=endTime+.03);
  const hasStart=existing.some(p=>p.time<=.25);
  const hasEnough=existing.length>=Math.min(10,Math.max(4,Math.ceil(endTime*4)));
@@ -701,7 +723,6 @@ async function capture(kind,video){
    return;
   }
   recordSample(kind,captureTime,m);
-  // Buscar registro previo de la misma persona ANTES de guardar el actual (solo si ingresó nombre)
   const prev=previousAnalysis(kind);
   const a=analyzeMovement(kind,{
    autoSave:false,
@@ -770,7 +791,6 @@ function analyzeMovement(kind,opts={}){
   $(kind+'Metrics').innerHTML='<div class="note warning">No se detectaron suficientes cuadros con el cuerpo visible. Revisa el encuadre y vuelve a intentarlo.</div>';
   return null;
  }
- // Postura inicial desde el comienzo del video (00:00.00 - 00:00.35)
  const initial=s.filter(p=>p.time<=s[0].time+.35);
  const baseSet=initial.length?initial:[s[0]];
  const armSide=kind==='front'?selectActiveFrontalArm(s):null;
@@ -859,7 +879,7 @@ function trajectoryAbruptness(s){
 }
 function previousAnalysis(kind){
  const rawName=$('participant').value.trim();
- if(!rawName)return null; // Sin nombre ingresado: no comparar con evaluaciones anteriores
+ if(!rawName)return null;
  const planeLabel=kind==='sag'?'Sagital':'Frontal';
  return [...state.records].reverse().find(r=>r.hasName!==false&&r.name.trim().toLowerCase()===rawName.toLowerCase()&&r.plane===planeLabel&&r.analysis)||null;
 }
@@ -973,6 +993,10 @@ function setupConnection(conn,role){
    conn.send({type:'PLANE_INFO',plane:$('cameraPlane').value});
   }
   if(data.type==='PLANE_INFO'&&role==='host'){state.remotePlane=data.plane;updateLiveLabels();}
+  if(data.type==='LIVE_SAMPLE'&&role==='host'&&state.liveRecording&&data.plane&&data.sample){
+   recordSample(data.plane,data.sample.time,data.sample);
+   updateLiveRecordingCounter();
+  }
   if(data.type==='START_AT'&&role==='joiner'){const delay=Math.max(0,data.hostTime-(Date.now()+state.clockOffset));scheduleRecording(delay,false)}
   if(data.type==='STOP'&&role==='joiner')stopLocalRecording();
   if(data.type==='STATUS')$('connectionStatus').textContent=data.message;
@@ -1001,7 +1025,11 @@ $('createSession').addEventListener('click',async()=>{
    call.answer();
    call.on('stream',remoteStream=>{
     state.streams.remote=remoteStream;
-    const rv=$('remotePreview');rv.muted=true;rv.playsInline=true;rv.srcObject=remoteStream;rv.play().catch(()=>{});
+    const rv=$('remotePreview');
+    rv.muted=true;rv.playsInline=true;rv.srcObject=remoteStream;
+    rv.onloadedmetadata=()=>rv.play().catch(()=>{});
+    rv.onloadeddata=()=>rv.play().catch(()=>{});
+    rv.play().catch(()=>{});
     $('remotePlaceholder').classList.add('hidden');
     $('connectionStatus').textContent='Conectado · recibiendo video en vivo del segundo dispositivo';
     $('startRecording').disabled=!state.streams.local;
@@ -1041,6 +1069,7 @@ async function openCamera(){
  const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:$('cameraFacing').value},audio:false});
  state.streams.local=stream;
  const lv=$('livePreview');lv.muted=true;lv.playsInline=true;lv.srcObject=stream;
+ lv.onloadedmetadata=()=>lv.play().catch(()=>{});
  await lv.play().catch(()=>{});
  $('localPlaceholder').classList.add('hidden');
  $('recordingStatus').textContent='Cámara activa · '+$('cameraPlane').selectedOptions[0].textContent;
@@ -1065,71 +1094,99 @@ function pickSupportedMime(){
 function createRecorder(){
  const stream=state.streams.local;if(!stream)return false;
  const mime=pickSupportedMime();
- if(mime===null){$('recordingStatus').textContent='Este navegador no admite grabación.';return false}
- state.recordedChunks=[];
- state.recorder=mime?new MediaRecorder(stream,{mimeType:mime}):new MediaRecorder(stream);
- state.recorder.ondataavailable=e=>{if(e.data?.size)state.recordedChunks.push(e.data)};
- state.recorder.onstop=()=>{
-  const actualMime=state.recorder.mimeType||mime||'video/webm';
-  const ext=actualMime.includes('mp4')?'mp4':'webm';
-  const blob=new Blob(state.recordedChunks,{type:actualMime});
-  const url=URL.createObjectURL(blob),a=document.createElement('a');
-  a.href=url;a.download='biokinetic_'+$('cameraPlane').value+'_'+Date.now()+'.'+ext;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
-  if(state.role!=='host')$('recordingStatus').textContent='Grabación guardada en este dispositivo. Los resultados se muestran en el dispositivo principal.';
- };
- return true;
+ if(mime===null)return false;
+ try{
+  state.recordedChunks=[];
+  state.recorder=mime?new MediaRecorder(stream,{mimeType:mime}):new MediaRecorder(stream);
+  state.recorder.ondataavailable=e=>{if(e.data?.size)state.recordedChunks.push(e.data)};
+  state.recorder.onstop=()=>{
+   if(!state.recordedChunks.length)return;
+   const actualMime=state.recorder.mimeType||mime||'video/webm';
+   const ext=actualMime.includes('mp4')?'mp4':'webm';
+   const blob=new Blob(state.recordedChunks,{type:actualMime});
+   const url=URL.createObjectURL(blob),a=document.createElement('a');
+   a.href=url;a.download='biokinetic_'+$('cameraPlane').value+'_'+Date.now()+'.'+ext;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+   if(state.role!=='host')$('recordingStatus').textContent='Grabación guardada en este dispositivo. Los resultados se muestran en el dispositivo principal.';
+  };
+  return true;
+ }catch(e){
+  state.recorder=null;
+  return false;
+ }
 }
-function startRemoteCapture(){
- state.remoteChunks=[];state.remoteSnapshots=[];
+function startLiveCaptures(){
+ state.localSnapshots=[];state.remoteChunks=[];state.remoteSnapshots=[];
  clearInterval(state.snapshotTimer);
  const rStream=state.streams.remote;
- if(!rStream)return;
- try{
-  const mime=pickSupportedMime();
-  if(mime!==null){
-   state.remoteRecorder=mime?new MediaRecorder(rStream,{mimeType:mime}):new MediaRecorder(rStream);
-   state.remoteRecorder.ondataavailable=e=>{if(e.data?.size)state.remoteChunks.push(e.data)};
-   state.remoteRecorder.start(500);
-  }
- }catch(e){state.remoteRecorder=null}
+ if(rStream){
+  try{
+   const mime=pickSupportedMime();
+   if(mime!==null){
+    state.remoteRecorder=mime?new MediaRecorder(rStream,{mimeType:mime}):new MediaRecorder(rStream);
+    state.remoteRecorder.ondataavailable=e=>{if(e.data?.size)state.remoteChunks.push(e.data)};
+    state.remoteRecorder.start(500);
+   }
+  }catch(e){state.remoteRecorder=null}
+ }
  const snapCanvas=document.createElement('canvas');
  const snapCtx=snapCanvas.getContext('2d');
  state.snapshotTimer=setInterval(()=>{
+  if(!state.liveRecording)return;
+  const t=(performance.now()-state.liveStartMs)/1000;
+  const lv=$('livePreview');
+  if(lv&&lv.readyState>=2&&lv.videoWidth){
+   const w=320,h=Math.max(2,Math.round(lv.videoHeight*(w/lv.videoWidth)));
+   snapCanvas.width=w;snapCanvas.height=h;
+   snapCtx.drawImage(lv,0,0,w,h);
+   state.localSnapshots.push({time:t,src:snapCanvas.toDataURL('image/jpeg',.72)});
+  }
   const rv=$('remotePreview');
-  if(!state.liveRecording||!rv||rv.readyState<2||!rv.videoWidth)return;
-  const w=260,h=Math.max(2,Math.round(rv.videoHeight*(w/rv.videoWidth)));
-  snapCanvas.width=w;snapCanvas.height=h;
-  snapCtx.drawImage(rv,0,0,w,h);
-  state.remoteSnapshots.push({time:(performance.now()-state.liveStartMs)/1000,src:snapCanvas.toDataURL('image/jpeg',.65)});
- },140);
+  if(rv&&rv.readyState>=2&&rv.videoWidth){
+   const w=320,h=Math.max(2,Math.round(rv.videoHeight*(w/rv.videoWidth)));
+   snapCanvas.width=w;snapCanvas.height=h;
+   snapCtx.drawImage(rv,0,0,w,h);
+   state.remoteSnapshots.push({time:t,src:snapCanvas.toDataURL('image/jpeg',.72)});
+  }
+ },160);
 }
 function startLocalRecording(){
- if(!createRecorder())return;
+ const hasRec=createRecorder();
  try{
-  state.recorder.start(500);
+  if(hasRec&&state.recorder)state.recorder.start(500);
   ensureLiveVideosPlaying();
+  state.liveStartMs=performance.now();
+  state.liveRecording=true;
   if(state.role==='host'){
-   state.liveStartMs=performance.now();
-   state.liveRecording=true;
-   startRemoteCapture();
-   $('recordingStatus').textContent='Grabando ambos planos en vivo…';
+   state.samples={sag:[],front:[]};
+   startLiveCaptures();
+   updateLiveRecordingCounter();
   }else{
-   clearCanvas($('liveLocalCanvas'));
-   $('recordingStatus').textContent='Grabando sincronizadamente · '+$('cameraPlane').selectedOptions[0].textContent;
+   $('recordingStatus').textContent='Grabando y enviando puntos en vivo · '+$('cameraPlane').selectedOptions[0].textContent;
   }
+  ensureLiveOverlayLoop();
   $('stopRecording').disabled=false;$('startRecording').disabled=true;
  }catch(e){$('recordingStatus').textContent='No se pudo iniciar la grabación.'}
 }
 function scheduleRecording(delay,sendSignal){
  clearTimeout(state.timers.start);
- state.timers.start=setTimeout(()=>startLocalRecording(),delay);
+ clearInterval(state.timers.countdown);
+ let secs=Math.ceil(delay/1000);
+ if(secs>0){
+  $('recordingStatus').textContent=`Iniciando grabación sincronizada en ${secs}…`;
+  state.timers.countdown=setInterval(()=>{
+   secs--;
+   if(secs>0)$('recordingStatus').textContent=`Iniciando grabación sincronizada en ${secs}…`;
+   else clearInterval(state.timers.countdown);
+  },1000);
+ }
+ state.timers.start=setTimeout(()=>{clearInterval(state.timers.countdown);startLocalRecording()},delay);
  if(sendSignal&&state.connection?.open)state.connection.send({type:'START_AT',hostTime:Date.now()+delay});
 }
 $('startRecording').addEventListener('click',()=>{
  if(state.role!=='host'||!state.connection?.open){$('recordingStatus').textContent='Primero conecta el segundo dispositivo mediante el código.';return}
  if(!state.streams.local){$('recordingStatus').textContent='Activa la cámara antes de iniciar.';return}
  if(!state.streams.remote){$('recordingStatus').textContent='Activa la cámara en el segundo dispositivo para recibir su video en vivo antes de grabar.';return}
- $('recordingStatus').textContent='Preparando inicio sincronizado…';scheduleRecording(3000,true);
+ scheduleRecording(3000,true);
 });
 function seekOnce(video,t){
  return new Promise(resolve=>{
@@ -1145,6 +1202,8 @@ function seekOnce(video,t){
 async function extractSamplesFromBlob(kind,blob,fallbackDuration,onProgress=null){
  const v=document.createElement('video');
  v.muted=true;v.playsInline=true;v.preload='auto';
+ v.style.cssText='position:fixed;left:-9999px;top:-9999px;width:16px;height:16px;opacity:0;pointer-events:none';
+ document.body.appendChild(v);
  const url=URL.createObjectURL(blob);
  v.src=url;
  try{
@@ -1156,7 +1215,7 @@ async function extractSamplesFromBlob(kind,blob,fallbackDuration,onProgress=null
    await new Promise(r=>{v.addEventListener('seeked',r,{once:true});setTimeout(r,1500)});
   }
   const dur=(Number.isFinite(v.duration)&&v.duration>0)?v.duration:fallbackDuration;
-  const steps=Math.max(8,Math.min(75,Math.ceil(dur*10)));
+  const steps=Math.max(8,Math.min(60,Math.ceil(dur*8)));
   const out=[];
   for(let i=0;i<=steps;i++){
    const t=(dur*i)/steps;
@@ -1175,6 +1234,7 @@ async function extractSamplesFromBlob(kind,blob,fallbackDuration,onProgress=null
  }catch(e){
   console.error(e);return[];
  }finally{
+  v.remove();
   URL.revokeObjectURL(url);
  }
 }
@@ -1194,25 +1254,31 @@ async function extractSamplesFromSnapshots(kind,snapshots){
  }
  return out;
 }
-async function processRecordedPlanes(localPlane,remotePlane,localBlob,remoteBlob,snapshots,elapsedSec){
+async function fillPlaneFallbackIfNeeded(plane,blob,snapshots,elapsedSec){
+ if(state.samples[plane].length>=5)return;
+ if(blob&&blob.size>1024){
+  const fromBlob=await extractSamplesFromBlob(plane,blob,elapsedSec);
+  fromBlob.forEach(p=>recordSample(plane,p.time,p));
+ }
+ if(state.samples[plane].length<5&&snapshots.length){
+  const fromSnaps=await extractSamplesFromSnapshots(plane,snapshots);
+  fromSnaps.forEach(p=>recordSample(plane,p.time,p));
+ }
+}
+async function processRecordedPlanes(localPlane,remotePlane,localBlob,remoteBlob,localSnaps,remoteSnaps,elapsedSec){
  if(!state.poseReady){
   $('recordingStatus').textContent='Grabación guardada, pero el detector no está disponible.';
   return;
  }
  state.analyzingLive=true;
  try{
+  await state.poseQueue.catch(()=>{});
   $('recordingStatus').textContent='Procesando indicadores de ambos planos…';
-  state.samples[localPlane]=await extractSamplesFromBlob(localPlane,localBlob,elapsedSec);
-  if(remoteBlob&&remoteBlob.size>1024){
-   state.samples[remotePlane]=await extractSamplesFromBlob(remotePlane,remoteBlob,elapsedSec);
-  }else if(snapshots.length){
-   state.samples[remotePlane]=await extractSamplesFromSnapshots(remotePlane,snapshots);
-  }else{
-   state.samples[remotePlane]=[];
-  }
+  await fillPlaneFallbackIfNeeded(localPlane,localBlob,localSnaps,elapsedSec);
+  await fillPlaneFallbackIfNeeded(remotePlane,remoteBlob,remoteSnaps,elapsedSec);
   analyzeMovement('sag');
   analyzeMovement('front');
-  $('recordingStatus').textContent='Grabación guardada y resultados de ambos planos calculados.';
+  $('recordingStatus').textContent=`Análisis completado · Sagital: ${state.samples.sag.length} pts · Frontal: ${state.samples.front.length} pts.`;
   showTab('results');
  }finally{
   state.analyzingLive=false;
@@ -1220,29 +1286,34 @@ async function processRecordedPlanes(localPlane,remotePlane,localBlob,remoteBlob
 }
 function stopLocalRecording(){
  clearTimeout(state.timers.start);
+ clearInterval(state.timers.countdown);
  clearInterval(state.snapshotTimer);
  const wasHostLive=state.liveRecording&&state.role==='host';
  const elapsedSec=Math.max(.5,(performance.now()-state.liveStartMs)/1000);
  state.liveRecording=false;
  const localPlane=$('cameraPlane').value;
  const remotePlane=(state.remotePlane&&state.remotePlane!==localPlane)?state.remotePlane:(localPlane==='sag'?'front':'sag');
- const snapshots=[...state.remoteSnapshots];
+ const localSnaps=[...state.localSnapshots];
+ const remoteSnaps=[...state.remoteSnapshots];
  if(wasHostLive){
   const waitStop=rec=>new Promise(resolve=>{
    if(!rec||rec.state==='inactive'){resolve();return}
+   let done=false;
+   const finish=()=>{if(done)return;done=true;clearTimeout(tm);resolve()};
+   const tm=setTimeout(finish,1500);
    const prevStop=rec.onstop;
-   rec.onstop=ev=>{if(prevStop)prevStop(ev);resolve()};
-   rec.stop();
+   rec.onstop=ev=>{if(prevStop)prevStop(ev);finish()};
+   try{rec.stop()}catch(e){finish()}
   });
   const localMime=state.recorder?.mimeType||'video/webm';
   const remoteMime=state.remoteRecorder?.mimeType||'video/webm';
   Promise.all([waitStop(state.recorder),waitStop(state.remoteRecorder)]).then(()=>{
-   const localBlob=new Blob(state.recordedChunks,{type:localMime});
+   const localBlob=state.recordedChunks.length?new Blob(state.recordedChunks,{type:localMime}):null;
    const remoteBlob=state.remoteChunks.length?new Blob(state.remoteChunks,{type:remoteMime}):null;
-   processRecordedPlanes(localPlane,remotePlane,localBlob,remoteBlob,snapshots,elapsedSec);
+   processRecordedPlanes(localPlane,remotePlane,localBlob,remoteBlob,localSnaps,remoteSnaps,elapsedSec);
   });
  }else if(state.recorder&&state.recorder.state!=='inactive'){
-  state.recorder.stop();
+  try{state.recorder.stop()}catch(e){}
  }
  $('stopRecording').disabled=true;$('startRecording').disabled=!(state.role==='host'&&state.connection?.open&&state.streams.local);
 }
